@@ -80,18 +80,28 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
     }
 
     private void fetchLiveNotifications() {
-        if (currentSupplierId <= 0) {
+        int loggedInUserId = SessionManager.getInstance().getUserId(this);
+        if (loggedInUserId <= 0) {
+            loggedInUserId = PetalioUserPrefs.getUserId(this);
+        }
+        if (loggedInUserId <= 0) {
+            loggedInUserId = PetalioUserPrefs.getSupplierId(this);
+        }
+        currentSupplierId = loggedInUserId;
+
+        if (loggedInUserId <= 0) {
             if (pbLoading != null) pbLoading.setVisibility(View.GONE);
             if (layoutEmpty != null) layoutEmpty.setVisibility(View.VISIBLE);
-            if (tvEmpty != null) tvEmpty.setText("Please sign in as a supplier to view notifications.");
-            if (tvSubtitle != null) tvSubtitle.setText("No active estate alerts");
+            if (rvNotifications != null) rvNotifications.setVisibility(View.GONE);
+            if (tvEmpty != null) tvEmpty.setText("No active estate alerts");
+            if (tvSubtitle != null) tvSubtitle.setText("0 active estate alerts & recent updates");
             return;
         }
 
         if (pbLoading != null) pbLoading.setVisibility(View.VISIBLE);
 
         ApiClient.getApiService(getApplicationContext())
-                .getSupplierNotifications(currentSupplierId)
+                .getNotificationsForUser(loggedInUserId)
                 .enqueue(new Callback<SupplierNotificationsResponse>() {
                     @Override
                     public void onResponse(@NonNull Call<SupplierNotificationsResponse> call,
@@ -113,11 +123,11 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
                                 if (layoutEmpty != null) layoutEmpty.setVisibility(View.VISIBLE);
                                 if (rvNotifications != null) rvNotifications.setVisibility(View.GONE);
                                 if (tvEmpty != null) tvEmpty.setText("No active estate alerts");
-                                if (tvSubtitle != null) tvSubtitle.setText("No active estate alerts");
+                                if (tvSubtitle != null) tvSubtitle.setText("0 active estate alerts & recent updates");
                             }
                             if (adapter != null) adapter.notifyDataSetChanged();
                         } else {
-                            showEmptyError("No active estate alerts");
+                            showEmptyState();
                         }
                     }
 
@@ -125,19 +135,17 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
                     public void onFailure(@NonNull Call<SupplierNotificationsResponse> call, @NonNull Throwable t) {
                         if (isFinishing() || isDestroyed()) return;
                         if (pbLoading != null) pbLoading.setVisibility(View.GONE);
-                        showEmptyError("No active estate alerts");
+                        showEmptyState();
                     }
                 });
     }
 
-    private void showEmptyError(String message) {
+    private void showEmptyState() {
         if (notificationList.isEmpty()) {
             if (layoutEmpty != null) layoutEmpty.setVisibility(View.VISIBLE);
             if (rvNotifications != null) rvNotifications.setVisibility(View.GONE);
             if (tvEmpty != null) tvEmpty.setText("No active estate alerts");
-            if (tvSubtitle != null) tvSubtitle.setText("No active estate alerts");
-        } else {
-            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            if (tvSubtitle != null) tvSubtitle.setText("0 active estate alerts & recent updates");
         }
     }
 

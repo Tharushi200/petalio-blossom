@@ -179,6 +179,9 @@ public interface ApiService {
     @GET("notifications")
     Call<SupplierNotificationsResponse> getEstateAlerts(@Query("user_id") int userId, @Query("role") String role);
 
+    @GET("notifications")
+    Call<SupplierNotificationsResponse> getNotificationsForUser(@Query("user_id") int userId);
+
     @POST("supplier/harvest-fulfilment")
     Call<CommonResponse> submitHarvestFulfilment(@Body HarvestFulfilmentRequest request);
 

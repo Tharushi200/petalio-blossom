@@ -99,6 +99,9 @@ async function initDatabaseTables() {
     try { await pool.query('ALTER TABLE notifications ADD COLUMN is_read TINYINT(1) DEFAULT 0'); } catch (_) {}
     try { await pool.query('UPDATE notifications SET is_read = 1 WHERE status = "READ"'); } catch (_) {}
     try { await pool.query('UPDATE notifications SET title = "Estate Alert" WHERE title IS NULL OR title = ""'); } catch (_) {}
+    try {
+      await pool.query('UPDATE notifications n JOIN users u ON n.user_id = u.user_id SET n.role = u.role WHERE n.role = "ALL" OR n.role IS NULL');
+    } catch (_) {}
     console.log('🌸 MySQL table notifications is ready');
 
     try {
@@ -927,6 +930,31 @@ async function handleRegisterSupplier(req, res) {
       [userId, assignedCode, farmTitle, supplierPhone, districtName, addressName, initialCapacity, 0]
     );
 
+    // 1. Welcome onboarding alert strictly for the newly registered supplier
+    try {
+      await conn.query(
+        'INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, "SUPPLIER", "Welcome to Petalio Blossom", ?, "ONBOARDING", "UNREAD", 0)',
+        [
+          userId,
+          `Your grower account (${assignedCode}) is registered and awaiting admin approval. Complete your farm profile to get started.`
+        ]
+      );
+    } catch (_) {}
+
+    // 2. Alert exclusively for Admin and Business Officer user accounts (never other suppliers)
+    try {
+      const [adminUsers] = await conn.query('SELECT user_id FROM users WHERE role IN ("ADMIN", "BUSINESS_OFFICER")');
+      for (const adm of adminUsers) {
+        await conn.query(
+          'INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, "ADMIN", "New Supplier Registration", ?, "REGISTRATION", "UNREAD", 0)',
+          [
+            adm.user_id,
+            `${farmTitle || name} (${districtName || 'Highland'}) registered as a new supplier.`
+          ]
+        );
+      }
+    } catch (_) {}
+
     await conn.commit();
     return res.status(201).json({
       success: true,
@@ -963,7 +991,7 @@ async function handleRegisterSupplier(req, res) {
 }
 
 // Unified Registration endpoint
-app.post('/api/auth/register', async (req, res) => {
+app.post(['/api/auth/register', '/api/register'], async (req, res) => {
   const role = String(req.body?.role || '').trim().toUpperCase();
   if (role === 'SUPPLIER') {
     return handleRegisterSupplier(req, res);
@@ -972,10 +1000,10 @@ app.post('/api/auth/register', async (req, res) => {
 });
 
 // Customer Registration
-app.post('/api/auth/register-customer', handleRegisterCustomer);
+app.post(['/api/auth/register-customer', '/api/register-customer'], handleRegisterCustomer);
 
 // Supplier Registration
-app.post('/api/auth/register-supplier', handleRegisterSupplier);
+app.post(['/api/auth/register-supplier', '/api/register-supplier', '/api/supplier/register'], handleRegisterSupplier);
 
 // Forgot Password (Generate 32-byte token, 15m expiry, send Nodemailer reset email or console fallback)
 app.post('/api/auth/forgot-password', async (req, res) => {
@@ -1881,7 +1909,7 @@ const getSupplierNotificationsFeed = async (rawSupplierId) => {
   return notifications;
 };
 
-// Dedicated and Unified Notifications endpoint
+// Strict Per-User Notifications endpoint
 // Supports GET /api/notifications, GET /api/notifications/:userId,
 // GET /api/suppliers/:supplierId/notifications, GET /api/supplier/notifications/:supplierId
 app.get([
@@ -1891,138 +1919,50 @@ app.get([
   '/api/supplier/notifications/:supplierId'
 ], async (req, res) => {
   try {
-    const rawUserId = req.query.user_id || req.query.userId || req.params.userId;
-    const rawSupplierId = req.params.supplierId || req.query.supplier_id || req.query.supplierId;
-    const rawRole = (req.query.role || '').toUpperCase().trim();
-
-    const userId = rawUserId ? parseInt(rawUserId, 10) : null;
-    let supplierId = rawSupplierId ? await resolveSupplierIdFlexible(rawSupplierId) : null;
-
-    let userRole = rawRole;
-    if (!userRole && userId && !isNaN(userId) && userId > 0) {
-      try {
-        const [uRows] = await pool.query('SELECT role FROM users WHERE user_id = ? LIMIT 1', [userId]);
-        if (uRows.length > 0) userRole = String(uRows[0].role || '').toUpperCase();
-      } catch (_) {}
+    const rawUserId = req.query.user_id || req.query.userId || req.params.userId || req.params.supplierId || req.query.supplier_id || req.query.supplierId;
+    if (!rawUserId) {
+      return res.json({ success: true, count: 0, notifications: [] });
     }
 
-    if (!supplierId && (userRole === 'SUPPLIER' || (!userRole && userId))) {
-      const resolvedSid = await resolveSupplierIdFlexible(userId);
-      if (resolvedSid && resolvedSid > 0) {
-        supplierId = resolvedSid;
-        userRole = 'SUPPLIER';
-      }
+    const userId = parseInt(rawUserId, 10);
+    if (isNaN(userId) || userId <= 0) {
+      return res.json({ success: true, count: 0, notifications: [] });
     }
 
-    const notifications = [];
-    const seenIds = new Set();
+    // Query MySQL strictly for that logged-in user (strictly isolated, zero cross-user leakage)
+    const [rows] = await pool.query(
+      'SELECT id, notification_id, order_id, user_id, role, title, message, type, is_read, status, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC',
+      [userId]
+    );
 
-    // 1. Check MySQL notifications table
-    let tableQuery = 'SELECT id, notification_id, order_id, user_id, role, title, message, type, is_read, status, created_at FROM notifications';
-    const queryConds = [];
-    const queryParams = [];
+    const notifications = rows.map(row => {
+      const notifId = String(row.id || row.notification_id || `db-${row.user_id}-${Date.now()}`);
+      const isRead = row.is_read === 1 || String(row.status || '').toUpperCase() === 'READ';
+      const rawType = (row.type || 'SYSTEM').toUpperCase();
+      let badge = 'Alert';
+      if (rawType === 'LOW_STOCK') badge = 'Low Stock';
+      else if (rawType === 'ORDER_REQUEST') badge = 'New';
+      else if (rawType === 'PAYMENT' || rawType === 'PAYOUT') badge = 'Paid';
+      else if (rawType === 'APPROVAL') badge = 'Approved';
+      else if (rawType === 'ONBOARDING' || rawType === 'WELCOME') badge = 'Welcome';
 
-    if (userId && !isNaN(userId) && userId > 0) {
-      if (userRole) {
-        queryConds.push('(user_id = ? OR role = ? OR role = "ALL" OR role IS NULL)');
-        queryParams.push(userId, userRole);
-      } else {
-        queryConds.push('(user_id = ? OR role = "ALL" OR role IS NULL)');
-        queryParams.push(userId);
-      }
-    } else if (userRole) {
-      queryConds.push('(role = ? OR role = "ALL" OR role IS NULL)');
-      queryParams.push(userRole);
-    }
-
-    if (queryConds.length > 0) {
-      tableQuery += ' WHERE ' + queryConds.join(' AND ');
-    }
-    tableQuery += ' ORDER BY created_at DESC LIMIT 30';
-
-    try {
-      const [dbRows] = await pool.query(tableQuery, queryParams);
-      for (const row of dbRows) {
-        const notifId = String(row.id || row.notification_id || `db-${Math.random()}`);
-        seenIds.add(notifId);
-        const isRead = row.is_read === 1 || String(row.status || '').toUpperCase() === 'READ';
-        notifications.push({
-          id: notifId,
-          notification_id: row.id || row.notification_id,
-          order_id: row.order_id,
-          user_id: row.user_id,
-          role: row.role || userRole || 'ALL',
-          title: row.title || 'Estate Alert',
-          message: row.message || '',
-          subtitle: row.message || '',
-          type: (row.type || 'SYSTEM').toUpperCase(),
-          badge: (row.type || 'SYSTEM').toUpperCase() === 'LOW_STOCK' ? 'Low Stock' : 'Alert',
-          action_hint: 'Tap to review alert →',
-          is_read: isRead ? 1 : 0,
-          status: isRead ? 'READ' : 'UNREAD',
-          created_at: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString()
-        });
-      }
-    } catch (err) {
-      console.warn('Notifications table query fallback:', err.message);
-    }
-
-    // 2. If supplier or if no rows in notifications table, dynamically include live supplier feed or customer order updates
-    if (userRole === 'SUPPLIER' || (supplierId && supplierId > 0)) {
-      const sid = supplierId || 3;
-      const supplierFeed = await getSupplierNotificationsFeed(sid);
-      for (const item of supplierFeed) {
-        if (!seenIds.has(item.id)) {
-          seenIds.add(item.id);
-          notifications.push({
-            ...item,
-            notification_id: item.order_id || item.flower_id || 1,
-            user_id: userId || sid,
-            role: 'SUPPLIER',
-            message: item.subtitle || item.title || '',
-            is_read: 0,
-            status: item.status || 'UNREAD'
-          });
-        }
-      }
-    } else if (notifications.length === 0 && userId && !isNaN(userId) && userId > 0) {
-      // Customer order status updates
-      try {
-        const [ordRows] = await pool.query(
-          `SELECT order_id, order_code, status, COALESCE(fulfilment_status, status) AS fulfilment_status, order_date
-           FROM orders
-           WHERE customer_id = ?
-           ORDER BY order_id DESC
-           LIMIT 15`,
-          [userId]
-        );
-        for (const o of ordRows) {
-          const notifId = `ord-${o.order_id}`;
-          if (!seenIds.has(notifId)) {
-            seenIds.add(notifId);
-            const statusLabel = o.fulfilment_status || o.status || 'Update';
-            notifications.push({
-              id: notifId,
-              notification_id: o.order_id,
-              order_id: o.order_id,
-              user_id: userId,
-              role: 'CUSTOMER',
-              title: `Order ${statusLabel}`,
-              subtitle: `Your floral order ${o.order_code || ('#PB-' + o.order_id)} is currently ${statusLabel}.`,
-              message: `Your floral order ${o.order_code || ('#PB-' + o.order_id)} is currently ${statusLabel}.`,
-              type: 'ORDER_UPDATE',
-              badge: statusLabel,
-              action_hint: 'Tap to track order →',
-              is_read: 0,
-              status: 'UNREAD',
-              created_at: o.order_date ? new Date(o.order_date).toISOString() : new Date().toISOString()
-            });
-          }
-        }
-      } catch (ordErr) {
-        console.warn('Customer orders feed error:', ordErr.message);
-      }
-    }
+      return {
+        id: notifId,
+        notification_id: row.id || row.notification_id,
+        order_id: row.order_id,
+        user_id: row.user_id,
+        role: row.role || 'SUPPLIER',
+        title: row.title || 'Estate Alert',
+        message: row.message || '',
+        subtitle: row.message || '',
+        type: rawType,
+        badge: badge,
+        action_hint: 'Tap to review alert →',
+        is_read: isRead ? 1 : 0,
+        status: isRead ? 'READ' : 'UNREAD',
+        created_at: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString()
+      };
+    });
 
     return res.json({
       success: true,
@@ -2708,6 +2648,33 @@ app.post('/api/orders', async (req, res) => {
       : [deliveryCode, orderId, address];
     await conn.query(delQuery, delParams);
 
+    // Live Notification for the assigned supplier
+    if (resolvedOrderSupplierId) {
+      try {
+        await conn.query(
+          'INSERT INTO notifications (user_id, order_id, role, title, message, type, status, is_read) VALUES (?, ?, "SUPPLIER", ?, ?, "ORDER_REQUEST", "UNREAD", 0)',
+          [
+            resolvedOrderSupplierId,
+            orderId,
+            `New Order Request ${orderCode}`,
+            `New order received: ${verifiedItems.length} item(s) • Rs. ${Math.round(finalTotal).toLocaleString('en-US')}. Delivery to ${address}.`
+          ]
+        );
+      } catch (_) {}
+    }
+
+    // Live Notification for the customer
+    try {
+      await conn.query(
+        'INSERT INTO notifications (user_id, order_id, role, title, message, type, status, is_read) VALUES (?, ?, "CUSTOMER", "Order Placed", ?, "ORDER_UPDATE", "UNREAD", 0)',
+        [
+          custId,
+          orderId,
+          `Your order ${orderCode} has been placed successfully.`
+        ]
+      );
+    } catch (_) {}
+
     await conn.commit();
     return res.status(201).json({
       success: true,
@@ -3164,14 +3131,22 @@ async function handleOrderStatusUpdate(req, res) {
       } catch (_) {}
     }
 
-    // Add customer notification
+    // Add customer & supplier notifications
     try {
       const code = existingRows[0].order_code || `#PB-${orderId}`;
       const custId = existingRows[0].customer_id;
       await conn.query(
-        'INSERT INTO notifications (user_id, order_id, title, message, status) VALUES (?, ?, ?, ?, "UNREAD")',
+        'INSERT INTO notifications (user_id, order_id, role, title, message, type, status, is_read) VALUES (?, ?, "CUSTOMER", ?, ?, "ORDER_UPDATE", "UNREAD", 0)',
         [custId, orderId, `Order ${resolvedFulfilment}`, `Your floral order ${code} is now ${resolvedFulfilment}.`]
       );
+
+      const supId = existingRows[0].supplier_id;
+      if (supId) {
+        await conn.query(
+          'INSERT INTO notifications (user_id, order_id, role, title, message, type, status, is_read) VALUES (?, ?, "SUPPLIER", ?, ?, "ORDER_STATUS", "UNREAD", 0)',
+          [supId, orderId, `Order ${resolvedFulfilment}`, `Order ${code} has been marked as ${resolvedFulfilment}.`]
+        );
+      }
     } catch (_) {}
 
     await conn.commit();
@@ -3769,6 +3744,15 @@ app.get(['/api/suppliers/status', '/api/supplier/status', '/api/supplier/status/
     if (approved && (Number(s.is_approved) !== 1 || String(s.status || '').toUpperCase() !== 'ACTIVE')) {
       pool.query('UPDATE suppliers SET is_approved = 1 WHERE supplier_id = ?', [s.supplier_id]).catch(() => {});
       pool.query('UPDATE users SET status = "ACTIVE" WHERE user_id = ?', [s.supplier_id]).catch(() => {});
+      pool.query('SELECT notification_id FROM notifications WHERE user_id = ? AND type = "APPROVAL" LIMIT 1', [s.supplier_id])
+        .then(([notifRows]) => {
+          if (notifRows.length === 0) {
+            pool.query(
+              'INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, "SUPPLIER", "Account Approved", "Your supplier account is now active. You can declare harvests and manage stock.", "APPROVAL", "UNREAD", 0)',
+              [s.supplier_id]
+            ).catch(() => {});
+          }
+        }).catch(() => {});
     }
 
     return res.json({
@@ -3983,17 +3967,32 @@ const getSupplierDashboardData = async (rawSupplierId) => {
     ? 'Rs. ' + Math.round(totalPayouts).toLocaleString('en-US')
     : 'Rs. 0';
 
-  // 5. Latest live supplier notification summary, recent alerts (top 2), & exact count from MySQL feed
-  let latestNotification = `${newRequestsCount} pending request(s) and ${activeOrdersCount} active order(s) in queue.`;
+  // 5. Latest live supplier notification summary, recent alerts (top 2), & exact count strictly from MySQL notifications table
+  let latestNotification = 'No active estate alerts';
   let alertsCount = 0;
   let recentAlerts = [];
   try {
-    const feed = await getSupplierNotificationsFeed(resolvedSupplierId);
-    alertsCount = feed.length;
-    recentAlerts = feed.slice(0, 2);
-    if (feed.length > 0) {
-      const top = feed[0];
-      latestNotification = `${top.title} · ${top.subtitle}`;
+    const [dbAlerts] = await pool.query(
+      'SELECT id, notification_id, order_id, user_id, role, title, message, type, is_read, status, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC',
+      [resolvedSupplierId]
+    );
+    alertsCount = dbAlerts.length;
+    recentAlerts = dbAlerts.slice(0, 2).map(r => ({
+      id: String(r.id || r.notification_id),
+      notification_id: r.id || r.notification_id,
+      order_id: r.order_id,
+      user_id: r.user_id,
+      role: r.role || 'SUPPLIER',
+      title: r.title || 'Estate Alert',
+      message: r.message || '',
+      subtitle: r.message || '',
+      type: (r.type || 'SYSTEM').toUpperCase(),
+      badge: (r.type || 'SYSTEM').toUpperCase() === 'LOW_STOCK' ? 'Low Stock' : ((r.type || 'SYSTEM').toUpperCase() === 'ORDER_REQUEST' ? 'New' : 'Alert'),
+      status: r.status || 'UNREAD',
+      created_at: r.created_at
+    }));
+    if (dbAlerts.length > 0) {
+      latestNotification = `${dbAlerts[0].title} · ${dbAlerts[0].message}`;
     }
   } catch (_) {}
 
@@ -4166,6 +4165,22 @@ app.put('/api/supplier/orders/:placeOrderId/status', async (req, res) => {
     }
 
     await pool.query('UPDATE place_orders SET status = ? WHERE place_order_id = ?', [newStatus, placeOrderId]);
+
+    // Live Notification for supplier regarding sourcing order status
+    try {
+      const [spRows] = await pool.query('SELECT supplier_id FROM supplier_payments WHERE place_order_id = ? LIMIT 1', [placeOrderId]);
+      if (spRows.length > 0 && spRows[0].supplier_id) {
+        await pool.query(
+          'INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, "SUPPLIER", ?, ?, "ORDER_STATUS", "UNREAD", 0)',
+          [
+            spRows[0].supplier_id,
+            `Supply Order #${placeOrderId} ${newStatus}`,
+            `Your supply order batch #${placeOrderId} has been updated to ${newStatus}.`
+          ]
+        );
+      }
+    } catch (_) {}
+
     return res.json({ success: true, message: `Order #${placeOrderId} updated to ${newStatus}` });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
@@ -4189,12 +4204,88 @@ app.post('/api/supplier/harvest-fulfilment', async (req, res) => {
         [qty, invId]
       );
       await pool.query('UPDATE supplier_payments SET status = "COMPLETED" WHERE place_order_id = ?', [pId]);
+
+      // Live Notification for supplier payout settlement
+      try {
+        const [spRows] = await pool.query('SELECT supplier_id, amount FROM supplier_payments WHERE place_order_id = ? LIMIT 1', [pId]);
+        if (spRows.length > 0 && spRows[0].supplier_id) {
+          const amtFormatted = 'Rs. ' + Math.round(spRows[0].amount).toLocaleString('en-US');
+          await pool.query(
+            'INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, "SUPPLIER", "Payout Settled", ?, "PAYMENT", "UNREAD", 0)',
+            [
+              spRows[0].supplier_id,
+              `Payout settlement of ${amtFormatted} for batch #${pId} has been completed.`
+            ]
+          );
+        }
+      } catch (_) {}
     }
 
     return res.json({
       success: true,
       message: `Harvest of ${qty} stems recorded and inventory synced!`
     });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Admin / System Supplier Approval & Status Update
+app.put([
+  '/api/admin/suppliers/:id/approval',
+  '/api/admin/suppliers/:id/status',
+  '/api/suppliers/:id/approval',
+  '/api/suppliers/:id/status'
+], async (req, res) => {
+  const { id } = req.params;
+  const { is_approved, status } = req.body || {};
+  try {
+    const sid = await resolveSupplierIdFlexible(id);
+    if (!sid) {
+      return res.status(404).json({ success: false, message: 'Supplier not found' });
+    }
+
+    const approved = is_approved === true || is_approved === 1 || String(is_approved) === '1' || String(status || '').toUpperCase() === 'APPROVED' || String(status || '').toUpperCase() === 'ACTIVE';
+
+    if (approved) {
+      await pool.query('UPDATE suppliers SET is_approved = 1 WHERE supplier_id = ?', [sid]);
+      await pool.query('UPDATE users SET status = "ACTIVE" WHERE user_id = ?', [sid]);
+
+      try {
+        await pool.query(
+          'INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, "SUPPLIER", "Account Approved", "Your supplier account is now active. You can declare harvests and manage stock.", "APPROVAL", "UNREAD", 0)',
+          [sid]
+        );
+      } catch (_) {}
+
+      return res.json({ success: true, message: 'Supplier approved successfully', is_approved: 1, status: 'APPROVED' });
+    } else {
+      await pool.query('UPDATE suppliers SET is_approved = 0 WHERE supplier_id = ?', [sid]);
+      await pool.query('UPDATE users SET status = "PENDING" WHERE user_id = ?', [sid]);
+      return res.json({ success: true, message: 'Supplier set to pending', is_approved: 0, status: 'PENDING' });
+    }
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post(['/api/admin/suppliers/:id/approve', '/api/suppliers/:id/approve'], async (req, res) => {
+  const { id } = req.params;
+  try {
+    const sid = await resolveSupplierIdFlexible(id);
+    if (!sid) return res.status(404).json({ success: false, message: 'Supplier not found' });
+
+    await pool.query('UPDATE suppliers SET is_approved = 1 WHERE supplier_id = ?', [sid]);
+    await pool.query('UPDATE users SET status = "ACTIVE" WHERE user_id = ?', [sid]);
+
+    try {
+      await pool.query(
+        'INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, "SUPPLIER", "Account Approved", "Your supplier account is now active. You can declare harvests and manage stock.", "APPROVAL", "UNREAD", 0)',
+        [sid]
+      );
+    } catch (_) {}
+
+    return res.json({ success: true, message: 'Supplier account approved and active!', is_approved: 1, status: 'APPROVED' });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
   }
