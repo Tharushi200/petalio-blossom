@@ -31,15 +31,14 @@
                 app:cardCornerRadius="22dp"
                 app:cardElevation="2dp"
                 app:cardPreventCornerOverlap="true"
-                app:cardBackgroundColor="#FFFFFF">
+                app:cardBackgroundColor="#FAF6F5">
 
                 <ImageView
                     android:id="@+id/ivRegLogo"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:scaleType="centerCrop"
-                    android:scaleX="1.08"
-                    android:scaleY="1.08"
+                    android:scaleType="fitCenter"
+                    android:padding="6dp"
                     android:contentDescription="Petalio Blossom Logo"
                     android:src="@drawable/logo_petalio" />
             </androidx.cardview.widget.CardView>
