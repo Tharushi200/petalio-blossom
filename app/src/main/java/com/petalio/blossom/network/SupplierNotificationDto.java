@@ -7,10 +7,10 @@ public class SupplierNotificationDto {
     private String type;
     private String badge;
     private String title;
-    @SerializedName(value = "subtitle", alternate = {"message"})
+    @SerializedName("subtitle")
     private String subtitle;
 
-    @SerializedName(value = "message", alternate = {"subtitle"})
+    @SerializedName("message")
     private String message;
 
     @SerializedName("action_hint")
