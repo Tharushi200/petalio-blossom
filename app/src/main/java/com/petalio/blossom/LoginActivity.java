@@ -95,12 +95,12 @@ public class LoginActivity extends AppCompatActivity {
      * Smooth entrance animations for logo, tagline, and bottom form card
      */
     private void startEntranceAnimations() {
-        ivLogo.setScaleX(0.4f);
-        ivLogo.setScaleY(0.4f);
+        ivLogo.setScaleX(0.4f * 1.08f);
+        ivLogo.setScaleY(0.4f * 1.08f);
         ivLogo.setAlpha(0f);
         ivLogo.animate()
-                .scaleX(1f)
-                .scaleY(1f)
+                .scaleX(1.08f)
+                .scaleY(1.08f)
                 .alpha(1f)
                 .setDuration(800)
                 .setInterpolator(new OvershootInterpolator(1.2f))

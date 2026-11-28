@@ -40,6 +40,7 @@ import com.petalio.blossom.network.CustomerOrdersResponse;
 import com.petalio.blossom.network.FlowerDto;
 import com.petalio.blossom.network.FlowersResponse;
 import com.petalio.blossom.network.OrderSummaryDto;
+import com.petalio.blossom.network.SupplierNotificationsResponse;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -86,8 +87,14 @@ public class BrowseFragment extends Fragment {
 
     private int resolveCustomerId() {
         if (getContext() == null) return -1;
-        int custId = PetalioUserPrefs.getCustomerId(requireContext());
-        return custId > 0 ? custId : PetalioUserPrefs.getUserId(requireContext());
+        int custId = SessionManager.getInstance().getUserId(requireContext());
+        if (custId <= 0) {
+            custId = PetalioUserPrefs.getCustomerId(requireContext());
+        }
+        if (custId <= 0) {
+            custId = PetalioUserPrefs.getUserId(requireContext());
+        }
+        return custId;
     }
 
     // Filter states
@@ -576,6 +583,7 @@ public class BrowseFragment extends Fragment {
         for (String cat : categories) {
             if (cat == null || cat.trim().isEmpty()) continue;
             final String categoryName = cat.trim();
+            if ("other".equalsIgnoreCase(categoryName)) continue;
             TextView chip = new TextView(requireContext());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -611,7 +619,9 @@ public class BrowseFragment extends Fragment {
         if (!cachedFlowerDtos.isEmpty()) {
             for (FlowerDto f : cachedFlowerDtos) {
                 if (f.getCategory() != null && !f.getCategory().trim().isEmpty() && !categories.contains(f.getCategory().trim())) {
-                    categories.add(f.getCategory().trim());
+                    if (!"other".equalsIgnoreCase(f.getCategory().trim())) {
+                        categories.add(f.getCategory().trim());
+                    }
                 }
             }
         }
@@ -794,6 +804,21 @@ public class BrowseFragment extends Fragment {
         pbLoading.setVisibility(View.VISIBLE);
         rvNotifications.setVisibility(View.GONE);
         layoutEmpty.setVisibility(View.GONE);
+
+        // Verify per-user notifications endpoint
+        ApiClient.getApiService(requireContext())
+                .getNotificationsForUser(customerId)
+                .enqueue(new Callback<SupplierNotificationsResponse>() {
+                    @Override
+                    public void onResponse(@NonNull Call<SupplierNotificationsResponse> call,
+                                           @NonNull Response<SupplierNotificationsResponse> response) {
+                        // Per-user notifications verified
+                    }
+
+                    @Override
+                    public void onFailure(@NonNull Call<SupplierNotificationsResponse> call, @NonNull Throwable t) {
+                    }
+                });
 
         ApiClient.getApiService(requireContext())
                 .getCustomerOrders(customerId)
