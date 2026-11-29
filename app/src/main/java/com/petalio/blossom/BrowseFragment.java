@@ -230,6 +230,14 @@ public class BrowseFragment extends Fragment {
         layoutChipsContainer = v.findViewById(R.id.layoutChipsContainer);
         layoutPriceFilter = v.findViewById(R.id.layoutPriceFilter);
         spinnerPriceFilter = v.findViewById(R.id.spinnerPriceFilter);
+        View ivChevron = v.findViewById(R.id.ivPriceFilterDropdownChevron);
+        if (ivChevron != null) {
+            ivChevron.setOnClickListener(cv -> {
+                if (spinnerPriceFilter != null) {
+                    spinnerPriceFilter.performClick();
+                }
+            });
+        }
 
         // Sub-tabs
         tabSubAll = v.findViewById(R.id.tabSubAll);
