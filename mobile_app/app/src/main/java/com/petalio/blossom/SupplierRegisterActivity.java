@@ -33,7 +33,7 @@ public class SupplierRegisterActivity extends AppCompatActivity {
 
     private View btnBackSupplierReg;
     private TextView tvGeneratedSupplierId, btnCopySupplierId;
-    private EditText etFarmName, etContactPerson, etSupplierPhone, etFarmLocation, etSupplierEmail, etSupplierPassword;
+    private EditText etFarmName, etContactPerson, etSupplierPhone, etFarmLocation, etSupplierEmail, etSupplierPassword, etRegPaymentRef;
     private Button btnSubmitForApproval;
 
     private String generatedSupplierId = "";
@@ -59,6 +59,7 @@ public class SupplierRegisterActivity extends AppCompatActivity {
         etFarmLocation = findViewById(R.id.etFarmLocation);
         etSupplierEmail = findViewById(R.id.etSupplierEmail);
         etSupplierPassword = findViewById(R.id.etSupplierPassword);
+        etRegPaymentRef = findViewById(R.id.etRegPaymentRef);
         btnSubmitForApproval = findViewById(R.id.btnSubmitForApproval);
     }
 
@@ -126,6 +127,7 @@ public class SupplierRegisterActivity extends AppCompatActivity {
             String location = etFarmLocation.getText() != null ? etFarmLocation.getText().toString().trim() : "";
             String email = etSupplierEmail.getText() != null ? etSupplierEmail.getText().toString().trim() : "";
             String password = etSupplierPassword.getText() != null ? etSupplierPassword.getText().toString().trim() : "";
+            String payRef = etRegPaymentRef != null && etRegPaymentRef.getText() != null ? etRegPaymentRef.getText().toString().trim() : "";
 
             if (farm.length() < 2) {
                 etFarmName.setError("Please enter farm or business name");
@@ -158,6 +160,13 @@ public class SupplierRegisterActivity extends AppCompatActivity {
                 etSupplierPassword.requestFocus();
                 return;
             }
+            if (payRef.length() < 3) {
+                if (etRegPaymentRef != null) {
+                    etRegPaymentRef.setError("Enter registration payment reference number");
+                    etRegPaymentRef.requestFocus();
+                }
+                return;
+            }
 
             // Disable button during network request
             btnSubmitForApproval.setEnabled(false);
@@ -171,8 +180,8 @@ public class SupplierRegisterActivity extends AppCompatActivity {
                     .putString("LAST_SUPPLIER_EMAIL", email)
                     .apply();
 
-            // Save to live MySQL database via Node.js API with user-entered password
-            SupplierRegisterRequest req = new SupplierRegisterRequest(farm, contact, password, phone, location, email, generatedSupplierId);
+            // Save to live MySQL database via Node.js API with user-entered password & payment reference
+            SupplierRegisterRequest req = new SupplierRegisterRequest(farm, contact, password, phone, location, email, generatedSupplierId, payRef, 2500.0);
             ApiClient.getApiService(this).registerSupplier(req).enqueue(new Callback<CommonResponse>() {
                 @Override
                 public void onResponse(Call<CommonResponse> call, Response<CommonResponse> response) {

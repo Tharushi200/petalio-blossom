@@ -241,6 +241,20 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <!-- Supplier / Farm Origin Badge -->
+                <TextView
+                    android:id="@+id/tvDetailSupplier"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:drawablePadding="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="🌿 Petalio Partner Farm • Sri Lanka"
+                    android:textColor="@color/primary_brand"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
                 <!-- Compact Above-the-Fold Review Highlight Strip (Visible when reviews exist) -->
                 <androidx.cardview.widget.CardView
                     android:id="@+id/cardReviewHighlight"

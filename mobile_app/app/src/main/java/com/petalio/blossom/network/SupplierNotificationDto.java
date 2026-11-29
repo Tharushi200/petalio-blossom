@@ -7,7 +7,11 @@ public class SupplierNotificationDto {
     private String type;
     private String badge;
     private String title;
+    @SerializedName("subtitle")
     private String subtitle;
+
+    @SerializedName("message")
+    private String message;
 
     @SerializedName("action_hint")
     private String actionHint;
@@ -66,7 +70,14 @@ public class SupplierNotificationDto {
     public String getType() { return type != null ? type : ""; }
     public String getBadge() { return badge != null ? badge : ""; }
     public String getTitle() { return title != null ? title : ""; }
-    public String getSubtitle() { return subtitle != null ? subtitle : ""; }
+    public String getSubtitle() {
+        if (subtitle != null && !subtitle.isEmpty()) return subtitle;
+        return message != null ? message : "";
+    }
+    public String getMessage() {
+        if (message != null && !message.isEmpty()) return message;
+        return subtitle != null ? subtitle : "";
+    }
     public String getActionHint() { return actionHint != null ? actionHint : ""; }
     public Integer getOrderId() { return orderId; }
     public String getOrderNumber() { return orderNumber != null ? orderNumber : ""; }

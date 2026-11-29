@@ -233,6 +233,15 @@ export const api = {
     return await res.json();
   },
 
+  paySupplier: async (paymentData) => {
+    const res = await fetch(`${API_BASE}/supplier-payments`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(paymentData)
+    });
+    return await res.json();
+  },
+
   // ─── Users & Supplier Approvals ──────────────────────────────
   getUsers: async (role = '', status = '') => {
     try {
@@ -322,6 +331,28 @@ export const api = {
       console.error('Failed to save forecast:', err);
       return { success: false, message: err.message };
     }
+  },
+
+  // ─── Supplier Registration Approvals ─────────────────────────
+  getSuppliers: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/suppliers`, {
+        headers: getAuthHeaders()
+      });
+      return await res.json();
+    } catch (err) {
+      console.error('Failed to fetch suppliers:', err);
+      return { success: false, data: [] };
+    }
+  },
+
+  updateSupplierApproval: async (supplierId, action) => {
+    const res = await fetch(`${API_BASE}/suppliers/${supplierId}/approval`, {
+      method: 'PATCH',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ action })
+    });
+    return await res.json();
   }
 };
 

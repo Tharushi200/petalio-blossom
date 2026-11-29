@@ -138,15 +138,25 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
     }
 
     public void applyFilter(String query, String category, String availability, int minPrice, int maxPrice, String subTab, String priceOption) {
+        applyFilter(query, category, availability, minPrice, maxPrice, subTab, priceOption, 0);
+    }
+
+    public void applyFilter(String query, String category, String availability, int minPrice, int maxPrice, String subTab, String priceOption, int supplierId) {
         displayedList.clear();
         lastAnimatedPosition = -1;
         String q = (query != null) ? query.trim().toLowerCase(Locale.US) : "";
 
         for (WishlistManager.FlowerItem item : masterList) {
-            // 1. Search Query filter
+            // 0. Supplier filter
+            if (supplierId > 0 && item.supplierId != supplierId) {
+                continue;
+            }
+
+            // 1. Search Query filter (name, category, supplier name, or price)
             if (!q.isEmpty()) {
                 boolean match = (item.name != null && item.name.toLowerCase(Locale.US).contains(q))
                         || (item.category != null && item.category.toLowerCase(Locale.US).contains(q))
+                        || (item.supplierName != null && item.supplierName.toLowerCase(Locale.US).contains(q))
                         || String.valueOf(item.price).contains(q);
                 if (!match) continue;
             }
@@ -314,6 +324,13 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
 
         holder.tvFlowerName.setText(flower.name);
 
+        if (holder.tvFlowerSupplier != null) {
+            String supLabel = (flower.supplierName != null && !flower.supplierName.trim().isEmpty())
+                    ? flower.supplierName.trim()
+                    : "Petalio Partner Farm";
+            holder.tvFlowerSupplier.setText(supLabel);
+        }
+
         // Live MySQL review rating or New badge (never show unreviewed defaults as 5-star)
         if (holder.tvFlowerRating != null) {
             if (flower.reviewCount > 0 && flower.avgRating > 0) {
@@ -391,6 +408,9 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
                 intent.putExtra("FLOWER_SOLD", flower.soldCount);
                 intent.putExtra("FLOWER_RATING", flower.avgRating);
                 intent.putExtra("FLOWER_REVIEWS", flower.reviewCount);
+                intent.putExtra("FLOWER_SUPPLIER_ID", flower.supplierId);
+                intent.putExtra("FLOWER_SUPPLIER_NAME", flower.supplierName);
+                intent.putExtra("FLOWER_SUPPLIER_CITY", flower.supplierCity);
 
                 if (context instanceof Activity) {
                     ActivityOptionsCompat options = ActivityOptionsCompat.makeSceneTransitionAnimation(
@@ -476,7 +496,7 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
     static class FlowerViewHolder extends RecyclerView.ViewHolder {
         CardView cardFlowerRoot;
         ImageView ivFlowerImage, btnFlowerFav;
-        TextView tvFlowerName, tvFlowerRating, tvFlowerAvailable, tvFlowerPrice, btnAddToCart, tvOutOfStockBadge;
+        TextView tvFlowerName, tvFlowerSupplier, tvFlowerRating, tvFlowerAvailable, tvFlowerPrice, btnAddToCart, tvOutOfStockBadge;
 
         FlowerViewHolder(View itemView) {
             super(itemView);
@@ -484,6 +504,7 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
             ivFlowerImage = itemView.findViewById(R.id.ivFlowerImage);
             btnFlowerFav = itemView.findViewById(R.id.btnFlowerFav);
             tvFlowerName = itemView.findViewById(R.id.tvFlowerName);
+            tvFlowerSupplier = itemView.findViewById(R.id.tvFlowerSupplier);
             tvFlowerRating = itemView.findViewById(R.id.tvFlowerRating);
             tvFlowerAvailable = itemView.findViewById(R.id.tvFlowerAvailable);
             tvFlowerPrice = itemView.findViewById(R.id.tvFlowerPrice);

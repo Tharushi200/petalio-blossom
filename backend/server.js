@@ -144,6 +144,9 @@ async function initDatabaseTables() {
         }
       } catch (__) {}
     }
+    try { await pool.query('ALTER TABLE supplier_payments ADD COLUMN order_id INT NULL'); } catch (_) {}
+    try { await pool.query('ALTER TABLE supplier_payments ADD COLUMN reference_note VARCHAR(120) NULL'); } catch (_) {}
+    try { await pool.query('ALTER TABLE supplier_payments MODIFY COLUMN place_order_id INT NULL'); } catch (_) {}
 
     try {
       await pool.query('ALTER TABLE customers ADD COLUMN redeemed_points INT DEFAULT 0');
@@ -4236,6 +4239,319 @@ app.post('/api/reviews', async (req, res) => {
     return res.json({ success: true, message: 'Review recorded successfully', order_id: resolvedOrderId, flower_id: resolvedFlowerId });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ============================================================
+// BUSINESS OFFICER WEB PORTAL ENDPOINTS (Orders, Suppliers & Payouts)
+// ============================================================
+
+// List all customer orders with per-supplier share breakdown
+app.get('/api/orders', async (req, res) => {
+  try {
+    const [orders] = await pool.query(`
+      SELECT
+        o.order_id,
+        o.order_code,
+        o.customer_id,
+        o.officer_id,
+        o.supplier_id,
+        o.order_date,
+        o.delivery_address,
+        o.delivery_city,
+        o.payment_status,
+        o.status,
+        COALESCE(NULLIF(TRIM(c.customer_name), ''), u.name, inv.customer_name, 'Customer') AS customer_name,
+        COALESCE(NULLIF(TRIM(c.contact_number), ''), u.phone, '') AS customer_phone,
+        COALESCE(inv.total_amount, 0) AS total_amount,
+        d.delivery_date,
+        d.driver_name
+      FROM orders o
+      LEFT JOIN users u ON o.customer_id = u.user_id
+      LEFT JOIN customers c ON o.customer_id = c.customer_id
+      LEFT JOIN invoices inv ON o.order_id = inv.order_id
+      LEFT JOIN deliveries d ON o.order_id = d.order_id
+      ORDER BY o.order_date DESC, o.order_id DESC
+    `);
+
+    const [allItems] = await pool.query(`
+      SELECT
+        oi.order_id,
+        oi.flower_id,
+        oi.quantity,
+        oi.price,
+        f.name AS flower_name,
+        COALESCE(f.supplier_id, 3) AS supplier_id,
+        COALESCE(NULLIF(TRIM(s.supplier_name), ''), su.name, 'Partner Farm') AS supplier_name
+      FROM order_items oi
+      JOIN flowers f ON oi.flower_id = f.flower_id
+      LEFT JOIN suppliers s ON f.supplier_id = s.supplier_id
+      LEFT JOIN users su ON f.supplier_id = su.user_id
+      ORDER BY oi.order_item_id ASC
+    `);
+
+    const [spRows] = await pool.query(`
+      SELECT supplier_payment_id, order_id, supplier_id, amount, payment_method, payment_date, status
+      FROM supplier_payments
+      WHERE order_id IS NOT NULL AND UPPER(COALESCE(status, '')) = 'COMPLETED'
+    `);
+
+    const paidMap = new Map();
+    for (const sp of spRows) {
+      paidMap.set(`${sp.order_id}_${sp.supplier_id}`, sp);
+    }
+
+    const itemsByOrder = new Map();
+    for (const it of allItems) {
+      if (!itemsByOrder.has(it.order_id)) itemsByOrder.set(it.order_id, []);
+      itemsByOrder.get(it.order_id).push(it);
+    }
+
+    const data = orders.map((o) => {
+      const oItems = itemsByOrder.get(o.order_id) || [];
+      const shareMap = new Map();
+      let itemsSubtotal = 0;
+
+      for (const it of oItems) {
+        const lineTotal = (parseFloat(it.price) || 0) * (parseInt(it.quantity, 10) || 0);
+        itemsSubtotal += lineTotal;
+        const sid = Number(it.supplier_id) || 3;
+        if (!shareMap.has(sid)) {
+          const paidRec = paidMap.get(`${o.order_id}_${sid}`);
+          shareMap.set(sid, {
+            supplier_id: sid,
+            supplier_name: it.supplier_name || 'Partner Farm',
+            share_amount: 0,
+            item_count: 0,
+            items_summary: [],
+            is_paid: Boolean(paidRec),
+            paid_at: paidRec ? paidRec.payment_date : null,
+            payment_method: paidRec ? paidRec.payment_method : null
+          });
+        }
+        const entry = shareMap.get(sid);
+        entry.share_amount += lineTotal;
+        entry.item_count += parseInt(it.quantity, 10) || 0;
+        entry.items_summary.push(`${it.quantity}x ${it.flower_name}`);
+      }
+
+      const computedTotal = parseFloat(o.total_amount) > 0 ? parseFloat(o.total_amount) : itemsSubtotal;
+      return {
+        order_id: o.order_id,
+        order_code: o.order_code,
+        customer_id: o.customer_id,
+        officer_id: o.officer_id,
+        order_date: o.order_date,
+        delivery_preference_date: o.delivery_date ? String(o.delivery_date).split('T')[0] : null,
+        delivery_address: o.delivery_address || o.delivery_city || 'Colombo',
+        payment_status: o.payment_status || 'PAID',
+        status: o.status || 'PENDING',
+        total_amount: computedTotal,
+        customer: {
+          name: o.customer_name,
+          phone: o.customer_phone
+        },
+        driver: o.driver_name || 'Assigned Driver',
+        items: oItems.map((it) => ({
+          flower_id: it.flower_id,
+          quantity: it.quantity,
+          price: it.price,
+          supplier_id: it.supplier_id,
+          supplier_name: it.supplier_name,
+          flower: { name: it.flower_name }
+        })),
+        supplier_shares: Array.from(shareMap.values())
+      };
+    });
+
+    return res.json({ success: true, count: data.length, data });
+  } catch (error) {
+    console.error('Get All Orders Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to fetch orders', error: error.message });
+  }
+});
+
+// Update order status (PATCH for Business Officer web portal)
+app.patch('/api/orders/:orderId/status', async (req, res) => {
+  try {
+    const orderId = parseInt(req.params.orderId, 10);
+    const { status } = req.body || {};
+    if (isNaN(orderId) || orderId <= 0 || !status) {
+      return res.status(400).json({ success: false, message: 'Valid orderId and status are required' });
+    }
+    const cleanStatus = String(status).trim().toUpperCase();
+    await pool.query('UPDATE orders SET status = ? WHERE order_id = ?', [cleanStatus, orderId]);
+    if (cleanStatus === 'DELIVERED') {
+      try {
+        await pool.query("UPDATE deliveries SET status = 'DELIVERED' WHERE order_id = ?", [orderId]);
+      } catch (_) {}
+    } else if (cleanStatus === 'SHIPPED' || cleanStatus === 'IN_TRANSIT') {
+      try {
+        await pool.query("UPDATE deliveries SET status = 'IN_TRANSIT' WHERE order_id = ?", [orderId]);
+      } catch (_) {}
+    }
+    return res.json({ success: true, message: 'Order status updated', order_id: orderId, status: cleanStatus });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// List suppliers for Business Officer / Admin web portal
+app.get('/api/suppliers', async (req, res) => {
+  try {
+    try { await pool.query('ALTER TABLE suppliers ADD COLUMN reg_payment_ref VARCHAR(120) DEFAULT NULL'); } catch (_) {}
+    try { await pool.query('ALTER TABLE suppliers ADD COLUMN reg_payment_amount DECIMAL(10,2) DEFAULT NULL'); } catch (_) {}
+    try { await pool.query('ALTER TABLE suppliers ADD COLUMN reg_payment_date DATETIME DEFAULT NULL'); } catch (_) {}
+
+    const [rows] = await pool.query(`
+      SELECT
+        s.supplier_id,
+        s.supplier_code,
+        COALESCE(NULLIF(TRIM(s.supplier_name), ''), u.name, 'Partner Farm') AS supplier_name,
+        u.name AS owner_name,
+        u.email,
+        COALESCE(s.contact_number, u.phone, '') AS contact_number,
+        COALESCE(s.city, 'Sri Lanka') AS city,
+        COALESCE(s.address, '') AS address,
+        COALESCE(s.monthly_capacity, 15000) AS monthly_capacity,
+        COALESCE(s.is_approved, 0) AS is_approved,
+        u.status AS user_status,
+        s.reg_payment_ref,
+        s.reg_payment_amount,
+        s.reg_payment_date,
+        s.registered_date
+      FROM suppliers s
+      JOIN users u ON s.supplier_id = u.user_id
+      WHERE UPPER(u.role) = 'SUPPLIER'
+      ORDER BY s.supplier_id DESC
+    `);
+    return res.json({ success: true, count: rows.length, data: rows, suppliers: rows });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Approve or Decline Supplier Registration (after verifying registration payment ref)
+app.patch('/api/suppliers/:supplierId/approval', async (req, res) => {
+  const sid = parseInt(req.params.supplierId, 10);
+  const { action } = req.body || {};
+  const cleanAction = String(action || '').trim().toUpperCase();
+
+  if (isNaN(sid) || sid <= 0 || !['APPROVE', 'DECLINE'].includes(cleanAction)) {
+    return res.status(400).json({ success: false, message: 'Valid supplierId and action (APPROVE or DECLINE) are required' });
+  }
+
+  try {
+    const [rows] = await pool.query(
+      'SELECT s.supplier_id, s.supplier_name, s.reg_payment_ref FROM suppliers s WHERE s.supplier_id = ? LIMIT 1',
+      [sid]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Supplier not found' });
+    }
+
+    if (cleanAction === 'APPROVE') {
+      await pool.query('UPDATE suppliers SET is_approved = 1 WHERE supplier_id = ?', [sid]);
+      await pool.query("UPDATE users SET status = 'ACTIVE' WHERE user_id = ?", [sid]);
+
+      const msg = `Your supplier registration (${rows[0].supplier_name}) has been approved! You can now log in to Petalio Blossom.`;
+      try {
+        await pool.query(
+          "INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, 'SUPPLIER', 'Account Approved', ?, 'APPROVAL', 'UNREAD', 0)",
+          [sid, msg]
+        );
+      } catch (_) {
+        try {
+          await pool.query("INSERT INTO notifications (user_id, message, status) VALUES (?, ?, 'UNREAD')", [sid, msg]);
+        } catch (__) {}
+      }
+
+      return res.json({ success: true, message: 'Supplier approved and activated', supplier_id: sid, is_approved: 1, user_status: 'ACTIVE' });
+    } else {
+      await pool.query('UPDATE suppliers SET is_approved = 0 WHERE supplier_id = ?', [sid]);
+      await pool.query("UPDATE users SET status = 'REJECTED' WHERE user_id = ?", [sid]);
+
+      return res.json({ success: true, message: 'Supplier registration declined', supplier_id: sid, is_approved: 0, user_status: 'REJECTED' });
+    }
+  } catch (error) {
+    console.error('Supplier Approval Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to update supplier approval', error: error.message });
+  }
+});
+
+// Record Business Officer payout to a Supplier for a Customer Order (or Place Order)
+app.post('/api/supplier-payments', async (req, res) => {
+  const { order_id, place_order_id, supplier_id, amount, payment_method, reference_note } = req.body || {};
+  const sid = parseInt(supplier_id, 10);
+  const oid = order_id ? parseInt(order_id, 10) : null;
+  const poid = place_order_id ? parseInt(place_order_id, 10) : null;
+  const payAmount = parseFloat(amount);
+
+  if (isNaN(sid) || sid <= 0) {
+    return res.status(400).json({ success: false, message: 'Valid supplier_id is required' });
+  }
+  if (!Number.isFinite(payAmount) || payAmount <= 0) {
+    return res.status(400).json({ success: false, message: 'Valid positive amount is required' });
+  }
+
+  const method = String(payment_method || 'BANK_TRANSFER').trim().toUpperCase() === 'CASH'
+    ? 'CASH'
+    : 'BANK_TRANSFER';
+
+  try {
+    if (oid) {
+      const [existing] = await pool.query(
+        "SELECT supplier_payment_id FROM supplier_payments WHERE order_id = ? AND supplier_id = ? AND UPPER(COALESCE(status, '')) = 'COMPLETED' LIMIT 1",
+        [oid, sid]
+      );
+      if (existing.length > 0) {
+        return res.status(409).json({ success: false, message: 'Supplier share for this order is already settled.' });
+      }
+    }
+
+    const [ins] = await pool.query(
+      `INSERT INTO supplier_payments (place_order_id, order_id, supplier_id, amount, payment_method, reference_note, status)
+       VALUES (?, ?, ?, ?, ?, ?, 'COMPLETED')`,
+      [poid || null, oid || null, sid, payAmount, method, reference_note || null]
+    );
+
+    let orderLabel = oid ? `Order #${oid}` : 'Procurement Batch';
+    if (oid) {
+      const [oRows] = await pool.query('SELECT order_code FROM orders WHERE order_id = ? LIMIT 1', [oid]);
+      if (oRows.length > 0 && oRows[0].order_code) {
+        orderLabel = `Order #${oRows[0].order_code}`;
+      }
+    }
+
+    const msg = `Business Officer settled Rs. ${Math.round(payAmount).toLocaleString('en-US')} via ${method === 'CASH' ? 'Cash' : 'Bank Transfer'} for ${orderLabel}.`;
+    try {
+      await pool.query(
+        `INSERT INTO notifications (order_id, user_id, role, title, message, type, status, is_read)
+         VALUES (?, ?, 'SUPPLIER', 'Payout Received', ?, 'PAYOUT', 'UNREAD', 0)`,
+        [oid || null, sid, msg]
+      );
+    } catch (_) {
+      try {
+        await pool.query(
+          `INSERT INTO notifications (order_id, user_id, message, status) VALUES (?, ?, ?, 'UNREAD')`,
+          [oid || null, sid, msg]
+        );
+      } catch (__) {}
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: 'Supplier payment recorded successfully!',
+      supplier_payment_id: ins.insertId,
+      supplier_id: sid,
+      order_id: oid,
+      amount: payAmount,
+      payment_method: method,
+      status: 'COMPLETED'
+    });
+  } catch (error) {
+    console.error('Supplier Payment Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to record supplier payment', error: error.message });
   }
 });
 

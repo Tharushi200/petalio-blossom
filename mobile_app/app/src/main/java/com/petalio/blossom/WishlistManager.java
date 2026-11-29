@@ -40,6 +40,9 @@ public class WishlistManager {
         public double avgRating = 0.0;
         public int reviewCount = 0;
         public String createdAt = "";
+        public int supplierId = 0;
+        public String supplierName = "";
+        public String supplierCity = "";
 
         public FlowerItem(int id, String name, String category, int price, int available, String icon) {
             this.id = id;

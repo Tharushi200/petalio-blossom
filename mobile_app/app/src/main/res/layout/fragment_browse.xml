@@ -351,14 +351,48 @@
                 android:background="@null"
                 android:spinnerMode="dropdown" />
 
-            <ImageView
+            <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/ivPriceFilterDropdownChevron"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
                 android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
                 android:contentDescription="Price filter dropdown arrow"
                 android:src="@drawable/ic_arrow_drop_down"
+                app:srcCompat="@drawable/ic_arrow_drop_down"
+                android:tint="@color/primary_brand"
                 app:tint="@color/primary_brand" />
+        </LinearLayout>
+
+        <!-- Florist Suppliers Strip (Tap a supplier to view their flowers) -->
+        <LinearLayout
+            android:id="@+id/layoutSuppliersSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.06"
+                android:text="SUPPLIERS &amp; FARMS"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/layoutSuppliersContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
         </LinearLayout>
 
         <!-- Filter Chips for Database Flowers (Dynamically synchronized with MySQL backend) -->

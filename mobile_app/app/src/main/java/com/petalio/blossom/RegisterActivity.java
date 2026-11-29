@@ -37,9 +37,10 @@ import java.util.Random;
 public class RegisterActivity extends AppCompatActivity {
 
     private CardView cardRegisterForm;
-    private TextView btnRegRoleCustomer, btnRegRoleSupplier, tvRegRoleNotice, btnOpenSupplierFullReg;
-    private TextInputLayout tilFullName, tilRegEmail, tilPhone, tilRegPassword, tilConfirmPassword;
-    private TextInputEditText etFullName, etRegEmail, etPhone, etRegPassword, etConfirmPassword;
+    private TextView btnRegRoleCustomer, btnRegRoleSupplier, tvRegRoleNotice;
+    private TextInputLayout tilFullName, tilRegEmail, tilPhone, tilRegPassword, tilConfirmPassword, tilRegSupplierPayRef, tilRegSupplierCity, tilRegSupplierAddress;
+    private TextInputEditText etFullName, etRegEmail, etPhone, etRegPassword, etConfirmPassword, etRegSupplierPayRef, etRegSupplierCity, etRegSupplierAddress;
+    private View layoutSupplierPaymentSection, layoutSupplierLocationSection;
     private CheckBox cbTerms;
     private Button btnRegister;
     private ProgressBar regProgressBar;
@@ -65,19 +66,26 @@ public class RegisterActivity extends AppCompatActivity {
         btnRegRoleCustomer = findViewById(R.id.btnRegRoleCustomer);
         btnRegRoleSupplier = findViewById(R.id.btnRegRoleSupplier);
         tvRegRoleNotice = findViewById(R.id.tvRegRoleNotice);
-        btnOpenSupplierFullReg = findViewById(R.id.btnOpenSupplierFullReg);
 
         tilFullName = findViewById(R.id.tilFullName);
         tilRegEmail = findViewById(R.id.tilRegEmail);
         tilPhone = findViewById(R.id.tilPhone);
         tilRegPassword = findViewById(R.id.tilRegPassword);
         tilConfirmPassword = findViewById(R.id.tilConfirmPassword);
+        tilRegSupplierPayRef = findViewById(R.id.tilRegSupplierPayRef);
+        tilRegSupplierCity = findViewById(R.id.tilRegSupplierCity);
+        tilRegSupplierAddress = findViewById(R.id.tilRegSupplierAddress);
+        layoutSupplierPaymentSection = findViewById(R.id.layoutSupplierPaymentSection);
+        layoutSupplierLocationSection = findViewById(R.id.layoutSupplierLocationSection);
 
         etFullName = findViewById(R.id.etFullName);
         etRegEmail = findViewById(R.id.etRegEmail);
         etPhone = findViewById(R.id.etPhone);
         etRegPassword = findViewById(R.id.etRegPassword);
         etConfirmPassword = findViewById(R.id.etConfirmPassword);
+        etRegSupplierPayRef = findViewById(R.id.etRegSupplierPayRef);
+        etRegSupplierCity = findViewById(R.id.etRegSupplierCity);
+        etRegSupplierAddress = findViewById(R.id.etRegSupplierAddress);
 
         cbTerms = findViewById(R.id.cbTerms);
         btnRegister = findViewById(R.id.btnRegister);
@@ -134,8 +142,11 @@ public class RegisterActivity extends AppCompatActivity {
             tvRegRoleNotice.setText("Shop fresh flowers, customize bouquets and enjoy doorstep delivery.");
             tvRegRoleNotice.setTextColor(ContextCompat.getColor(this, R.color.accent_leaf_green));
 
-            if (btnOpenSupplierFullReg != null) {
-                btnOpenSupplierFullReg.setVisibility(View.GONE);
+            if (layoutSupplierPaymentSection != null) {
+                layoutSupplierPaymentSection.setVisibility(View.GONE);
+            }
+            if (layoutSupplierLocationSection != null) {
+                layoutSupplierLocationSection.setVisibility(View.GONE);
             }
             if (tilFullName != null) {
                 tilFullName.setHint("Customer Full Name");
@@ -152,8 +163,11 @@ public class RegisterActivity extends AppCompatActivity {
             tvRegRoleNotice.setText("Note: Supplier accounts are assigned a unique Supplier ID (e.g. SUP-2026-XXXX) upon registration.");
             tvRegRoleNotice.setTextColor(ContextCompat.getColor(this, R.color.primary_forest));
 
-            if (btnOpenSupplierFullReg != null) {
-                btnOpenSupplierFullReg.setVisibility(View.VISIBLE);
+            if (layoutSupplierPaymentSection != null) {
+                layoutSupplierPaymentSection.setVisibility(View.VISIBLE);
+            }
+            if (layoutSupplierLocationSection != null) {
+                layoutSupplierLocationSection.setVisibility(View.VISIBLE);
             }
             if (tilFullName != null) {
                 tilFullName.setHint("Supplier / Farm Business Name");
@@ -169,17 +183,6 @@ public class RegisterActivity extends AppCompatActivity {
                 validateAndRegister();
             }
         });
-
-        if (btnOpenSupplierFullReg != null) {
-            AnimationUtilsHelper.applyPressScale(btnOpenSupplierFullReg);
-            btnOpenSupplierFullReg.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    Intent intent = new Intent(RegisterActivity.this, SupplierRegisterActivity.class);
-                    startActivity(intent);
-                }
-            });
-        }
 
         AnimationUtilsHelper.applyPressScale(tvGoToLogin);
         tvGoToLogin.setOnClickListener(new View.OnClickListener() {
@@ -199,12 +202,18 @@ public class RegisterActivity extends AppCompatActivity {
         if (tilPhone != null) tilPhone.setError(null);
         if (tilRegPassword != null) tilRegPassword.setError(null);
         if (tilConfirmPassword != null) tilConfirmPassword.setError(null);
+        if (tilRegSupplierPayRef != null) tilRegSupplierPayRef.setError(null);
+        if (tilRegSupplierCity != null) tilRegSupplierCity.setError(null);
+        if (tilRegSupplierAddress != null) tilRegSupplierAddress.setError(null);
 
         String fullName = etFullName.getText() != null ? etFullName.getText().toString().trim() : "";
         String email = etRegEmail.getText() != null ? etRegEmail.getText().toString().trim() : "";
         String phone = etPhone.getText() != null ? etPhone.getText().toString().trim() : "";
         String password = etRegPassword.getText() != null ? etRegPassword.getText().toString().trim() : "";
         String confirmPassword = etConfirmPassword.getText() != null ? etConfirmPassword.getText().toString().trim() : "";
+        String payRef = etRegSupplierPayRef != null && etRegSupplierPayRef.getText() != null ? etRegSupplierPayRef.getText().toString().trim() : "";
+        String supplierCity = etRegSupplierCity != null && etRegSupplierCity.getText() != null ? etRegSupplierCity.getText().toString().trim() : "";
+        String supplierAddress = etRegSupplierAddress != null && etRegSupplierAddress.getText() != null ? etRegSupplierAddress.getText().toString().trim() : "";
 
         if (fullName.length() < 2) {
             if (tilFullName != null) tilFullName.setError("Please enter your full name or farm name");
@@ -237,6 +246,24 @@ public class RegisterActivity extends AppCompatActivity {
             return;
         }
 
+        if ("SUPPLIER".equals(selectedRole)) {
+            if (supplierCity.length() < 2) {
+                if (tilRegSupplierCity != null) tilRegSupplierCity.setError("Please enter city / district");
+                if (etRegSupplierCity != null) etRegSupplierCity.requestFocus();
+                return;
+            }
+            if (supplierAddress.length() < 3) {
+                if (tilRegSupplierAddress != null) tilRegSupplierAddress.setError("Please enter farm address");
+                if (etRegSupplierAddress != null) etRegSupplierAddress.requestFocus();
+                return;
+            }
+            if (payRef.length() < 3) {
+                if (tilRegSupplierPayRef != null) tilRegSupplierPayRef.setError("Enter registration payment reference number");
+                if (etRegSupplierPayRef != null) etRegSupplierPayRef.requestFocus();
+                return;
+            }
+        }
+
         if (cbTerms != null && !cbTerms.isChecked()) {
             Toast.makeText(this, "Please agree to the Terms of Service & Privacy Policy", Toast.LENGTH_SHORT).show();
             return;
@@ -256,7 +283,7 @@ public class RegisterActivity extends AppCompatActivity {
             int randomSuffix = 1000 + new Random().nextInt(9000);
             String supplierId = "SUP-2026-" + randomSuffix;
 
-            SupplierRegisterRequest req = new SupplierRegisterRequest(finalFullName, finalFullName, finalPassword, finalPhone, "", finalEmail, supplierId);
+            SupplierRegisterRequest req = new SupplierRegisterRequest(finalFullName, finalFullName, finalPassword, finalPhone, supplierCity, supplierAddress, finalEmail, supplierId, payRef, 2500.0);
             ApiClient.getApiService(this).registerSupplier(req).enqueue(new Callback<CommonResponse>() {
                 @Override
                 public void onResponse(Call<CommonResponse> call, Response<CommonResponse> response) {

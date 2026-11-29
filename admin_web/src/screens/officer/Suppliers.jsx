@@ -79,14 +79,17 @@ export default function Suppliers() {
         if (!isMounted) return;
         if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
           const dbMapped = res.data.map((s) => ({
-            id: `SUP-${s.supplier_id}`,
+            id: s.supplier_code || `SUP-${s.supplier_id}`,
             supplier_id: s.supplier_id,
             supplierName: s.supplier_name,
             contactNumber: s.contact_number,
             city: s.city,
             address: s.address,
             monthlyCapacity: s.monthly_capacity || 15000,
-            isApproved: Boolean(s.is_approved)
+            isApproved: Boolean(s.is_approved),
+            userStatus: s.user_status || (s.is_approved ? 'ACTIVE' : 'PENDING'),
+            regPaymentRef: s.reg_payment_ref || null,
+            regPaymentAmount: s.reg_payment_amount ? parseFloat(s.reg_payment_amount) : null
           }));
           const dbIds = new Set(dbMapped.map((s) => s.id));
           const remaining = INITIAL_SUPPLIERS.filter((p) => !dbIds.has(p.id));
@@ -110,6 +113,36 @@ export default function Suppliers() {
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  // ── Approve / Decline Supplier Registration ────────────────────────────────
+  const handleApproval = async (sup, action) => {
+    if (!sup.supplier_id) return;
+    try {
+      const res = await api.updateSupplierApproval(sup.supplier_id, action);
+      if (res && res.success) {
+        setSuppliers((prev) =>
+          prev.map((item) =>
+            item.supplier_id === sup.supplier_id
+              ? {
+                  ...item,
+                  isApproved: action === 'APPROVE',
+                  userStatus: action === 'APPROVE' ? 'ACTIVE' : 'REJECTED'
+                }
+              : item
+          )
+        );
+        showToast(
+          action === 'APPROVE'
+            ? `✅ ${sup.supplierName} approved and activated!`
+            : `❌ ${sup.supplierName} registration declined.`
+        );
+      } else {
+        showToast(`❌ ${(res && res.message) || 'Action failed'}`);
+      }
+    } catch {
+      showToast('❌ Network error updating supplier approval');
+    }
   };
 
   // ── KPI Summary Calculations ────────────────────────────────────────────────
@@ -442,14 +475,43 @@ export default function Suppliers() {
                 </td>
 
                 <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
+                  {sup.regPaymentRef && (
+                    <div style={{ fontSize: '0.72rem', color: '#1D4ED8', fontWeight: 700, marginBottom: '4px' }}>
+                      💳 Ref: {sup.regPaymentRef}{sup.regPaymentAmount ? ` (Rs. ${Math.round(sup.regPaymentAmount).toLocaleString()})` : ''}
+                    </div>
+                  )}
                   {sup.isApproved ? (
                     <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '3px 8px', borderRadius: '6px', background: '#DCFCE7', color: '#15803D' }}>
                       ✓ Approved
                     </span>
-                  ) : (
-                    <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '3px 8px', borderRadius: '6px', background: '#FEF3C7', color: '#B45309' }}>
-                      ⏳ Pending Approval
+                  ) : sup.userStatus === 'REJECTED' ? (
+                    <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '3px 8px', borderRadius: '6px', background: '#FEE2E2', color: '#B91C1C' }}>
+                      ✕ Declined
                     </span>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '3px 8px', borderRadius: '6px', background: '#FEF3C7', color: '#B45309' }}>
+                        ⏳ Pending Approval
+                      </span>
+                      {sup.supplier_id && (
+                        <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleApproval(sup, 'APPROVE')}
+                            style={{ padding: '3px 9px', borderRadius: '6px', border: 'none', background: '#16A34A', color: '#fff', fontSize: '0.71rem', fontWeight: 700, cursor: 'pointer' }}
+                          >
+                            ✓ Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleApproval(sup, 'DECLINE')}
+                            style={{ padding: '3px 9px', borderRadius: '6px', border: '1px solid #FCA5A5', background: '#FEF2F2', color: '#B91C1C', fontSize: '0.71rem', fontWeight: 700, cursor: 'pointer' }}
+                          >
+                            ✕ Decline
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </td>
               </tr>

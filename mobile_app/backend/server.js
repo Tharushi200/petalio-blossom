@@ -66,16 +66,16 @@ async function initDatabaseTables() {
     // Add columns if they do not exist on existing tables
     try {
       await pool.query('ALTER TABLE supplier_flowers ADD COLUMN supplier_user_id INT DEFAULT 3');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE supplier_flowers ADD COLUMN flower_name VARCHAR(120) DEFAULT ""');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE supplier_flowers ADD COLUMN supply_capacity INT DEFAULT 100');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE supplier_flowers ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP');
-    } catch (_) {}
+    } catch (_) { }
 
     // Ensure notifications table exists with all required columns: (id, user_id, role, title, message, type, is_read, created_at)
     await pool.query(`
@@ -90,15 +90,15 @@ async function initDatabaseTables() {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
-    try { await pool.query('ALTER TABLE notifications ADD COLUMN id INT NULL'); } catch (_) {}
-    try { await pool.query('UPDATE notifications SET id = notification_id WHERE id IS NULL'); } catch (_) {}
-    try { await pool.query('ALTER TABLE notifications ADD COLUMN role VARCHAR(50) DEFAULT "ALL"'); } catch (_) {}
-    try { await pool.query('ALTER TABLE notifications ADD COLUMN title VARCHAR(255) DEFAULT ""'); } catch (_) {}
-    try { await pool.query('ALTER TABLE notifications ADD COLUMN message TEXT NOT NULL'); } catch (_) {}
-    try { await pool.query('ALTER TABLE notifications ADD COLUMN type VARCHAR(50) DEFAULT "SYSTEM"'); } catch (_) {}
-    try { await pool.query('ALTER TABLE notifications ADD COLUMN is_read TINYINT(1) DEFAULT 0'); } catch (_) {}
-    try { await pool.query('UPDATE notifications SET is_read = 1 WHERE status = "READ"'); } catch (_) {}
-    try { await pool.query('UPDATE notifications SET title = "Estate Alert" WHERE title IS NULL OR title = ""'); } catch (_) {}
+    try { await pool.query('ALTER TABLE notifications ADD COLUMN id INT NULL'); } catch (_) { }
+    try { await pool.query('UPDATE notifications SET id = notification_id WHERE id IS NULL'); } catch (_) { }
+    try { await pool.query('ALTER TABLE notifications ADD COLUMN role VARCHAR(50) DEFAULT "ALL"'); } catch (_) { }
+    try { await pool.query('ALTER TABLE notifications ADD COLUMN title VARCHAR(255) DEFAULT ""'); } catch (_) { }
+    try { await pool.query('ALTER TABLE notifications ADD COLUMN message TEXT NOT NULL'); } catch (_) { }
+    try { await pool.query('ALTER TABLE notifications ADD COLUMN type VARCHAR(50) DEFAULT "SYSTEM"'); } catch (_) { }
+    try { await pool.query('ALTER TABLE notifications ADD COLUMN is_read TINYINT(1) DEFAULT 0'); } catch (_) { }
+    try { await pool.query('UPDATE notifications SET is_read = 1 WHERE status = "READ"'); } catch (_) { }
+    try { await pool.query('UPDATE notifications SET title = "Estate Alert" WHERE title IS NULL OR title = ""'); } catch (_) { }
     console.log('🌸 MySQL table notifications is ready');
 
     try {
@@ -110,11 +110,11 @@ async function initDatabaseTables() {
         if (Number(supOrdCnt[0]?.c || 0) === 0) {
           await pool.query('UPDATE orders SET supplier_id = 3 WHERE supplier_id IS NULL');
         }
-      } catch (__) {}
+      } catch (__) { }
     }
     try {
       await pool.query('ALTER TABLE orders ADD COLUMN fulfilment_status VARCHAR(50) DEFAULT "Preparing"');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE flowers ADD COLUMN supplier_id INT DEFAULT NULL');
       await pool.query('UPDATE flowers SET supplier_id = 3 WHERE supplier_id IS NULL');
@@ -124,15 +124,15 @@ async function initDatabaseTables() {
         if (Number(supFlCnt[0]?.c || 0) === 0) {
           await pool.query('UPDATE flowers SET supplier_id = 3 WHERE supplier_id IS NULL');
         }
-      } catch (__) {}
+      } catch (__) { }
     }
     try {
       await pool.query('ALTER TABLE flowers ADD COLUMN stock_quantity INT DEFAULT 100');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE flowers ADD COLUMN stock INT DEFAULT 100');
       await pool.query('UPDATE flowers SET stock = COALESCE(stock_quantity, 100) WHERE stock IS NULL');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE supplier_payments ADD COLUMN supplier_id INT DEFAULT NULL');
       await pool.query('UPDATE supplier_payments SET supplier_id = 3 WHERE supplier_id IS NULL');
@@ -142,34 +142,37 @@ async function initDatabaseTables() {
         if (Number(spCnt[0]?.c || 0) === 0) {
           await pool.query('UPDATE supplier_payments SET supplier_id = 3 WHERE supplier_id IS NULL');
         }
-      } catch (__) {}
+      } catch (__) { }
     }
+    try { await pool.query('ALTER TABLE supplier_payments ADD COLUMN order_id INT NULL'); } catch (_) { }
+    try { await pool.query('ALTER TABLE supplier_payments ADD COLUMN reference_note VARCHAR(120) NULL'); } catch (_) { }
+    try { await pool.query('ALTER TABLE supplier_payments MODIFY COLUMN place_order_id INT NULL'); } catch (_) { }
 
     try {
       await pool.query('ALTER TABLE customers ADD COLUMN redeemed_points INT DEFAULT 0');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE customers ADD COLUMN bonus_wallet DECIMAL(10,2) DEFAULT 0');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE users ADD COLUMN redeemed_points INT DEFAULT 0');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE users ADD COLUMN bonus_wallet DECIMAL(10,2) DEFAULT 0');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token VARCHAR(255) NULL');
     } catch (_) {
       try {
         await pool.query('ALTER TABLE users ADD COLUMN reset_token VARCHAR(255) NULL');
-      } catch (__) {}
+      } catch (__) { }
     }
     try {
       await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires DATETIME NULL');
     } catch (_) {
       try {
         await pool.query('ALTER TABLE users ADD COLUMN reset_token_expires DATETIME NULL');
-      } catch (__) {}
+      } catch (__) { }
     }
     try {
       await pool.query(`
@@ -181,21 +184,26 @@ async function initDatabaseTables() {
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       `);
-    } catch (_) {}
+    } catch (_) { }
 
     try {
       await pool.query('ALTER TABLE suppliers ADD COLUMN supplier_code VARCHAR(30) DEFAULT NULL');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query("UPDATE suppliers SET supplier_code = CONCAT('SUP-2026-', LPAD(supplier_id, 4, '0')) WHERE supplier_code IS NULL OR supplier_code = ''");
-    } catch (_) {}
+    } catch (_) { }
+
+    // Registration payment columns (supplier pays Business Officer before approval)
+    try { await pool.query('ALTER TABLE suppliers ADD COLUMN reg_payment_ref VARCHAR(120) DEFAULT NULL'); } catch (_) { }
+    try { await pool.query('ALTER TABLE suppliers ADD COLUMN reg_payment_amount DECIMAL(10,2) DEFAULT NULL'); } catch (_) { }
+    try { await pool.query('ALTER TABLE suppliers ADD COLUMN reg_payment_date DATETIME DEFAULT NULL'); } catch (_) { }
 
     try {
       await pool.query('ALTER TABLE rating_reviews ADD COLUMN flower_id INT DEFAULT NULL');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE rating_reviews ADD COLUMN customer_id INT DEFAULT NULL');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query(`
         UPDATE rating_reviews rr 
@@ -203,7 +211,7 @@ async function initDatabaseTables() {
         SET rr.flower_id = oi.flower_id 
         WHERE rr.flower_id IS NULL
       `);
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query(`
         UPDATE rating_reviews rr 
@@ -211,53 +219,53 @@ async function initDatabaseTables() {
         SET rr.customer_id = o.customer_id 
         WHERE rr.customer_id IS NULL
       `);
-    } catch (_) {}
+    } catch (_) { }
 
     try {
       await pool.query('ALTER TABLE deliveries ADD COLUMN vehicle_number VARCHAR(50) DEFAULT "WP CAD-4521"');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE deliveries ADD COLUMN driver_name VARCHAR(100) DEFAULT "Sunil Shantha"');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE deliveries ADD COLUMN driver_phone VARCHAR(20) DEFAULT "+94 77 123 4567"');
-    } catch (_) {}
+    } catch (_) { }
 
     try {
       await pool.query('ALTER TABLE invoices ADD COLUMN customer_name VARCHAR(120) DEFAULT NULL');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE invoices ADD COLUMN invoice_number VARCHAR(50) DEFAULT NULL');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_reference VARCHAR(100) NULL');
     } catch (_) {
       try {
         await pool.query('ALTER TABLE payments ADD COLUMN payment_reference VARCHAR(100) NULL');
-      } catch (__) {}
+      } catch (__) { }
     }
     try {
       await pool.query('ALTER TABLE deliveries ADD COLUMN destination_address VARCHAR(255) DEFAULT NULL');
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query('ALTER TABLE deliveries MODIFY COLUMN business_officer_id INT NULL DEFAULT 2');
-    } catch (_) {}
+    } catch (_) { }
 
     try {
       await pool.query("UPDATE orders SET fulfilment_status = 'Pending' WHERE UPPER(status) = 'PENDING'");
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query("UPDATE orders SET fulfilment_status = 'Delivered' WHERE UPPER(status) = 'DELIVERED' AND (fulfilment_status IS NULL OR UPPER(fulfilment_status) != 'DELIVERED')");
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query("UPDATE orders SET fulfilment_status = 'Cancelled' WHERE UPPER(status) = 'CANCELLED' AND (fulfilment_status IS NULL OR UPPER(fulfilment_status) != 'CANCELLED')");
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query("UPDATE orders SET fulfilment_status = 'Dispatched' WHERE UPPER(status) = 'SHIPPED' AND (fulfilment_status IS NULL OR UPPER(fulfilment_status) != 'DISPATCHED')");
-    } catch (_) {}
+    } catch (_) { }
     try {
       await pool.query("UPDATE deliveries d JOIN orders o ON d.order_id = o.order_id SET d.status = 'DELIVERED' WHERE UPPER(o.status) = 'DELIVERED' AND d.status != 'DELIVERED'");
-    } catch (_) {}
+    } catch (_) { }
 
     try {
       await pool.query(`
@@ -272,7 +280,7 @@ async function initDatabaseTables() {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       `);
       console.log('🌸 MySQL table wishlists is ready');
-    } catch (_) {}
+    } catch (_) { }
 
   } catch (err) {
     console.error('Error initializing tables:', err.message);
@@ -307,7 +315,6 @@ function isStatusRejected(val) {
   const s = String(val).trim().toUpperCase();
   return s === 'REJECTED' || s === 'DECLINED' || s === 'BLOCKED';
 }
-
 
 function createSmtpTransporter() {
   const smtpUser = (process.env.SMTP_USER || '').trim();
@@ -693,8 +700,8 @@ app.post('/api/auth/login', async (req, res) => {
         isMatch = true;
         try {
           const upgradedHash = bcrypt.hashSync(inputPassword, 10);
-          pool.query('UPDATE users SET password_hash = ? WHERE user_id = ?', [upgradedHash, user.user_id]).catch(() => {});
-        } catch (_) {}
+          pool.query('UPDATE users SET password_hash = ? WHERE user_id = ?', [upgradedHash, user.user_id]).catch(() => { });
+        } catch (_) { }
       }
 
       if (!isMatch) {
@@ -729,8 +736,8 @@ app.post('/api/auth/login', async (req, res) => {
         profileDetails.is_approved = 1;
         profileDetails.approval_status = 'Approved';
         user.status = 'ACTIVE';
-        pool.query('UPDATE suppliers SET is_approved = 1 WHERE supplier_id = ?', [user.user_id]).catch(() => {});
-        pool.query('UPDATE users SET status = "ACTIVE" WHERE user_id = ?', [user.user_id]).catch(() => {});
+        pool.query('UPDATE suppliers SET is_approved = 1 WHERE supplier_id = ?', [user.user_id]).catch(() => { });
+        pool.query('UPDATE users SET status = "ACTIVE" WHERE user_id = ?', [user.user_id]).catch(() => { });
       } else if (rejected) {
         profileDetails.is_approved = 0;
         profileDetails.approval_status = 'Rejected';
@@ -836,7 +843,7 @@ async function handleRegisterCustomer(req, res) {
       status: 'ACTIVE'
     });
   } catch (error) {
-    try { await conn.rollback(); } catch (_) {}
+    try { await conn.rollback(); } catch (_) { }
     if (error && error.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({ success: false, message: 'An account with this email is already registered.' });
     }
@@ -849,14 +856,18 @@ async function handleRegisterCustomer(req, res) {
 
 // Helper: Handle Supplier Registration
 async function handleRegisterSupplier(req, res) {
-  const { farmName, contactPerson, password, phone, farmLocation, email, supplierId, monthly_capacity } = req.body || {};
+  const { farmName, contactPerson, password, phone, farmLocation, city, district, address, email, supplierId, monthly_capacity, reg_payment_ref, reg_payment_amount } = req.body || {};
   const name = (contactPerson || farmName || '').trim();
   const farmTitle = (farmName || name).trim();
   const supplierEmail = (email || '').trim().toLowerCase();
   const supplierPhone = (phone || '').trim();
   const location = (farmLocation || '').trim();
+  const supplierCity = (city || district || location || '').trim();
+  const supplierAddress = (address || location || '').trim();
   const pass = (password || '').trim();
   const initialCapacity = Math.max(0, parseInt(monthly_capacity, 10) || 0);
+  const payRef = (reg_payment_ref || '').trim();
+  const payAmount = parseFloat(reg_payment_amount) || null;
 
   if (name.length < 2 || farmTitle.length < 2) {
     return res.status(400).json({ success: false, message: 'Farm name and contact name (min 2 chars) are required' });
@@ -869,6 +880,9 @@ async function handleRegisterSupplier(req, res) {
   }
   if (pass.length < 6) {
     return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
+  }
+  if (payRef.length < 3) {
+    return res.status(400).json({ success: false, message: 'Please enter the registration payment reference number' });
   }
 
   const conn = await pool.getConnection();
@@ -896,15 +910,31 @@ async function handleRegisterSupplier(req, res) {
       assignedCode = `SUP-2026-${String(userId).padStart(4, '0')}`;
     }
 
+    const regAmount = payAmount && payAmount > 0 ? payAmount : 2500.00;
     await conn.query(
-      'INSERT INTO suppliers (supplier_id, supplier_code, supplier_name, contact_number, city, address, monthly_capacity, is_approved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [userId, assignedCode, farmTitle, supplierPhone, location, location, initialCapacity, 0]
+      'INSERT INTO suppliers (supplier_id, supplier_code, supplier_name, contact_number, city, address, monthly_capacity, is_approved, reg_payment_ref, reg_payment_amount, reg_payment_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())',
+      [userId, assignedCode, farmTitle, supplierPhone, supplierCity, supplierAddress, initialCapacity, 0, payRef, regAmount]
     );
+
+    // Notify Business Officers / Admins about the new supplier registration & payment ref
+    try {
+      const [officers] = await conn.query("SELECT user_id FROM users WHERE role IN ('BUSINESS_OFFICER', 'ADMIN')");
+      for (const off of officers) {
+        await conn.query(
+          "INSERT INTO notifications (user_id, title, message, type, status) VALUES (?, ?, ?, 'APPROVAL', 'UNREAD')",
+          [
+            off.user_id,
+            'New Supplier Registration Payment',
+            `${farmTitle} (${assignedCode}) submitted registration fee Rs. ${regAmount.toLocaleString()} (Ref: ${payRef}) for approval.`
+          ]
+        );
+      }
+    } catch (_) { }
 
     await conn.commit();
     return res.status(201).json({
       success: true,
-      message: 'Supplier registration submitted and awaiting Admin approval.',
+      message: 'Supplier registration & payment reference submitted. Awaiting Business Officer approval.',
       id: userId,
       user_id: userId,
       supplier_id: assignedCode,
@@ -918,10 +948,12 @@ async function handleRegisterSupplier(req, res) {
       role: 'SUPPLIER',
       is_approved: 0,
       approval_status: 'Pending',
-      status: 'PENDING'
+      status: 'PENDING',
+      reg_payment_ref: payRef,
+      reg_payment_amount: regAmount
     });
   } catch (error) {
-    try { await conn.rollback(); } catch (_) {}
+    try { await conn.rollback(); } catch (_) { }
     if (error && error.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({ success: false, message: 'An account with this email or supplier code already exists.' });
     }
@@ -950,7 +982,6 @@ app.post('/api/auth/register-supplier', handleRegisterSupplier);
 // Forgot Password (Generate 32-byte token, 15m expiry, send Nodemailer reset email or console fallback)
 app.post('/api/auth/forgot-password', async (req, res) => {
   const inputEmail = String(req.body?.email || '').trim().toLowerCase();
-
 
   if (!inputEmail || !isValidEmail(inputEmail)) {
     return res.status(400).json({
@@ -1305,7 +1336,7 @@ app.get('/api/customers/:customerId/profile', async (req, res) => {
         [customerId]
       );
       totalSpend = parseFloat(spendRows[0]?.total_spend || 0);
-    } catch (_) {}
+    } catch (_) { }
 
     // Dynamic loyalty points: Math.max(0, (order_count * 50) - redeemed_points)
     const loyaltyPoints = Math.max(0, (orderCount * 50) - redeemedPoints);
@@ -1411,7 +1442,7 @@ app.post(['/api/customers/:customerId/redeem-points', '/api/users/:customerId/re
         'UPDATE users SET redeemed_points = ?, bonus_wallet = ? WHERE user_id = ?',
         [newRedeemedPoints, newBonusWallet, customerId]
       );
-    } catch (_) {}
+    } catch (_) { }
 
     // Record in loyalty_redemptions table
     try {
@@ -1419,7 +1450,7 @@ app.post(['/api/customers/:customerId/redeem-points', '/api/users/:customerId/re
         'INSERT INTO loyalty_redemptions (customer_id, points_redeemed, wallet_credited) VALUES (?, ?, ?)',
         [customerId, 500, 500.00]
       );
-    } catch (_) {}
+    } catch (_) { }
 
     // Calculate total spend for wallet balance
     let totalSpend = 0;
@@ -1429,7 +1460,7 @@ app.post(['/api/customers/:customerId/redeem-points', '/api/users/:customerId/re
         [customerId]
       );
       totalSpend = parseFloat(spendRows[0]?.total_spend || 0);
-    } catch (_) {}
+    } catch (_) { }
 
     const newPoints = Math.max(0, (orderCount * 50) - newRedeemedPoints);
     const baseCashback = orderCount > 0 ? Math.round(totalSpend * 0.05) : 0;
@@ -1639,7 +1670,7 @@ const buildSupplierFlowerPredicate = (flowerAlias, supplierId) => ({
 const buildSupplierOrderPredicate = (orderAlias, supplierId) => {
   const fl = buildSupplierFlowerPredicate('f_own', supplierId);
   return {
-    clause: `(${orderAlias}.supplier_id = ? OR (${orderAlias}.supplier_id IS NULL AND EXISTS (SELECT 1 FROM order_items oi_own JOIN flowers f_own ON oi_own.flower_id = f_own.flower_id WHERE oi_own.order_id = ${orderAlias}.order_id AND ${fl.clause})))`,
+    clause: `(${orderAlias}.supplier_id = ? OR EXISTS (SELECT 1 FROM order_items oi_own JOIN flowers f_own ON oi_own.flower_id = f_own.flower_id WHERE oi_own.order_id = ${orderAlias}.order_id AND ${fl.clause}))`,
     params: [supplierId, ...fl.params]
   };
 };
@@ -1850,7 +1881,7 @@ app.get([
       try {
         const [uRows] = await pool.query('SELECT role FROM users WHERE user_id = ? LIMIT 1', [userId]);
         if (uRows.length > 0) userRole = String(uRows[0].role || '').toUpperCase();
-      } catch (_) {}
+      } catch (_) { }
     }
 
     if (!supplierId && (userRole === 'SUPPLIER' || (!userRole && userId))) {
@@ -1986,7 +2017,43 @@ app.get([
    2. FLOWERS CATALOG & INVENTORY
    ========================================================== */
 
-// Get all flowers with live stock, sales & ratings (optionally scoped by supplier_id)
+// Public list of approved/active flower suppliers for customer marketplace
+app.get('/api/suppliers', async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        s.supplier_id,
+        COALESCE(NULLIF(TRIM(s.supplier_name), ''), u.name, 'Partner Farm') AS supplier_name,
+        COALESCE(s.supplier_code, CONCAT('SUP-2026-', LPAD(s.supplier_id, 4, '0'))) AS supplier_code,
+        COALESCE(NULLIF(TRIM(s.city), ''), 'Sri Lanka') AS city,
+        COALESCE(NULLIF(TRIM(s.address), ''), '') AS address,
+        COALESCE(s.is_approved, 0) AS is_approved,
+        COUNT(DISTINCT f.flower_id) AS flower_count
+      FROM suppliers s
+      JOIN users u ON s.supplier_id = u.user_id
+      LEFT JOIN flowers f ON f.supplier_id = s.supplier_id
+      WHERE UPPER(u.role) = 'SUPPLIER'
+        AND (s.is_approved = 1 OR UPPER(u.status) = 'ACTIVE')
+      GROUP BY s.supplier_id, s.supplier_name, u.name, s.supplier_code, s.city, s.address, s.is_approved
+      ORDER BY flower_count DESC, supplier_name ASC
+    `);
+    return res.json({
+      success: true,
+      count: rows.length,
+      suppliers: rows.map(r => ({
+        ...r,
+        supplier_id: Number(r.supplier_id),
+        flower_count: Number(r.flower_count) || 0,
+        is_approved: Number(r.is_approved) === 1
+      }))
+    });
+  } catch (error) {
+    console.error('Get Suppliers Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to fetch suppliers', error: error.message });
+  }
+});
+
+// Get all flowers with live stock, sales, ratings & supplier info (optionally scoped by supplier_id)
 app.get('/api/flowers', async (req, res) => {
   try {
     const rawSup = req.query.supplier_id || req.query.user_id || req.query.supplierId;
@@ -2013,6 +2080,9 @@ app.get('/api/flowers', async (req, res) => {
         f.description,
         f.created_at,
         f.supplier_id,
+        COALESCE(NULLIF(TRIM(s.supplier_name), ''), NULLIF(TRIM(su.name), ''), 'Petalio Partner Farm') AS supplier_name,
+        COALESCE(NULLIF(TRIM(s.city), ''), 'Sri Lanka') AS supplier_city,
+        COALESCE(s.supplier_code, '') AS supplier_code,
         COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock_quantity,
         COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock,
         COALESCE(MAX(i.reorder_level), 30) AS reorder_level,
@@ -2020,6 +2090,8 @@ app.get('/api/flowers', async (req, res) => {
         COALESCE(reviews.avg_rating, 5.0) AS avg_rating,
         COALESCE(reviews.review_count, 0) AS review_count
       FROM flowers f
+      LEFT JOIN suppliers s ON f.supplier_id = s.supplier_id
+      LEFT JOIN users su ON f.supplier_id = su.user_id
       LEFT JOIN inventory i ON f.flower_id = i.flower_id
       LEFT JOIN (
         SELECT flower_id, COALESCE(SUM(quantity), 0) AS sold_count
@@ -2085,6 +2157,9 @@ app.get('/api/flowers/:id', async (req, res) => {
     const [rows] = await pool.query(`
       SELECT 
         f.*,
+        COALESCE(NULLIF(TRIM(s.supplier_name), ''), NULLIF(TRIM(su.name), ''), 'Petalio Partner Farm') AS supplier_name,
+        COALESCE(NULLIF(TRIM(s.city), ''), 'Sri Lanka') AS supplier_city,
+        COALESCE(s.supplier_code, '') AS supplier_code,
         COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock_quantity,
         COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock,
         COALESCE(MAX(i.reorder_level), 30) AS reorder_level,
@@ -2092,6 +2167,8 @@ app.get('/api/flowers/:id', async (req, res) => {
         COALESCE(reviews.avg_rating, 0.0) AS avg_rating,
         COALESCE(reviews.review_count, 0) AS review_count
       FROM flowers f
+      LEFT JOIN suppliers s ON f.supplier_id = s.supplier_id
+      LEFT JOIN users su ON f.supplier_id = su.user_id
       LEFT JOIN inventory i ON f.flower_id = i.flower_id
       LEFT JOIN (
         SELECT flower_id, COALESCE(SUM(quantity), 0) AS sold_count
@@ -2185,7 +2262,7 @@ app.post(['/api/suppliers/flowers', '/api/flowers'], async (req, res) => {
         'INSERT INTO inventory (flower_id, stock_quantity, reorder_level) VALUES (?, ?, 30) ON DUPLICATE KEY UPDATE stock_quantity = VALUES(stock_quantity)',
         [flowerId, finalStock]
       );
-    } catch (_) {}
+    } catch (_) { }
 
     // Sync supplier_flowers table if supplier resolved
     if (resolvedSid) {
@@ -2194,7 +2271,7 @@ app.post(['/api/suppliers/flowers', '/api/flowers'], async (req, res) => {
           'INSERT INTO supplier_flowers (flower_id, supplier_id, supplier_user_id, supply_price, capacity, supply_capacity) VALUES (?, ?, ?, ?, ?, ?)',
           [flowerId, resolvedSid, resolvedSid, finalPrice, finalStock, finalStock]
         );
-      } catch (_) {}
+      } catch (_) { }
     }
 
     return res.status(201).json({
@@ -2264,7 +2341,7 @@ app.put(['/api/flowers/:id', '/api/suppliers/flowers/:id'], async (req, res) => 
       } else {
         await pool.query('INSERT INTO inventory (flower_id, stock_quantity, reorder_level) VALUES (?, ?, 30)', [flowerId, newStock]);
       }
-    } catch (_) {}
+    } catch (_) { }
 
     return res.json({
       success: true,
@@ -2526,8 +2603,8 @@ app.post('/api/orders', async (req, res) => {
 
     // Verify & lock flower rows + check stock before creating order
     const verifiedItems = [];
+    const supplierIdSet = new Set();
     let subtotal = 0;
-    let resolvedOrderSupplierId = null;
     for (const [fId, qty] of qtyByFlowerId.entries()) {
       const [flRows] = await conn.query(
         'SELECT flower_id, name, unit_price, stock_quantity, stock, supplier_id FROM flowers WHERE flower_id = ? LIMIT 1 FOR UPDATE',
@@ -2538,16 +2615,18 @@ app.post('/api/orders', async (req, res) => {
         return res.status(404).json({ success: false, message: `Flower #${fId} was not found` });
       }
       const fl = flRows[0];
-      if (!resolvedOrderSupplierId) {
-        if (fl.supplier_id && Number(fl.supplier_id) > 0) {
-          resolvedOrderSupplierId = Number(fl.supplier_id);
-        } else {
-          const [sfOwner] = await conn.query(
-            'SELECT COALESCE(supplier_user_id, supplier_id) AS sid FROM supplier_flowers WHERE flower_id = ? ORDER BY supplier_flower_id ASC LIMIT 1',
-            [fId]
-          );
-          resolvedOrderSupplierId = (sfOwner.length > 0 && sfOwner[0].sid) ? Number(sfOwner[0].sid) : 3;
-        }
+      let itemSupplierId = null;
+      if (fl.supplier_id && Number(fl.supplier_id) > 0) {
+        itemSupplierId = Number(fl.supplier_id);
+      } else {
+        const [sfOwner] = await conn.query(
+          'SELECT COALESCE(supplier_user_id, supplier_id) AS sid FROM supplier_flowers WHERE flower_id = ? ORDER BY supplier_flower_id ASC LIMIT 1',
+          [fId]
+        );
+        itemSupplierId = (sfOwner.length > 0 && sfOwner[0].sid) ? Number(sfOwner[0].sid) : 3;
+      }
+      if (itemSupplierId > 0) {
+        supplierIdSet.add(itemSupplierId);
       }
       let rawStock = (fl.stock !== undefined && fl.stock !== null) ? fl.stock : fl.stock_quantity;
       if (rawStock === null || rawStock === undefined) {
@@ -2564,16 +2643,30 @@ app.post('/api/orders', async (req, res) => {
       }
       const itemPrice = parseFloat(fl.unit_price) || 0;
       subtotal += (itemPrice * qty);
-      verifiedItems.push({ flower_id: fId, qty, itemPrice });
+      verifiedItems.push({ flower_id: fId, name: fl.name, qty, itemPrice, supplier_id: itemSupplierId });
     }
 
     const orderCode = (order_code && String(order_code).trim()) || `PB-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    // 1. Create order scoped to owning supplier
+    // Resolve active Business Officer to process this order (ER: Business Officer 1 -- process -- M Orders)
+    let officerId = 2;
+    try {
+      const [offRows] = await conn.query(
+        "SELECT user_id FROM users WHERE UPPER(role) = 'BUSINESS_OFFICER' AND UPPER(status) = 'ACTIVE' ORDER BY user_id ASC LIMIT 1"
+      );
+      if (offRows.length > 0 && offRows[0].user_id) {
+        officerId = Number(offRows[0].user_id);
+      }
+    } catch (_) { }
+
+    // If order spans multiple suppliers, keep orders.supplier_id NULL so each supplier is matched via order_items -> flowers
+    const singleSupplierId = supplierIdSet.size === 1 ? Array.from(supplierIdSet)[0] : null;
+
+    // 1. Create single unified order processed by Business Officer
     const [orderRes] = await conn.query(
-      `INSERT INTO orders (order_code, customer_id, supplier_id, delivery_address, delivery_city, payment_status, status, fulfilment_status)
-       VALUES (?, ?, ?, ?, ?, 'PAID', 'PENDING', 'Pending')`,
-      [orderCode, custId, resolvedOrderSupplierId || 3, address, city]
+      `INSERT INTO orders (order_code, customer_id, officer_id, supplier_id, delivery_address, delivery_city, payment_status, status, fulfilment_status)
+       VALUES (?, ?, ?, ?, ?, ?, 'PAID', 'PENDING', 'Pending')`,
+      [orderCode, custId, officerId, singleSupplierId, address, city]
     );
     const orderId = orderRes.insertId;
 
@@ -2596,17 +2689,17 @@ app.post('/api/orders', async (req, res) => {
           'UPDATE flowers SET stock = GREATEST(0, COALESCE(stock, 0) - ?) WHERE flower_id = ?',
           [vi.qty, vi.flower_id]
         );
-      } catch (_) {}
+      } catch (_) { }
     }
 
     const deliveryFee = 200.00;
     const finalTotal = subtotal + deliveryFee;
 
-    // 3. Create invoice
+    // 3. Create single unified invoice for the order (ER: Orders 1 -- generate -- M Invoices)
     const invoiceNum = `INV-${orderId}-${Date.now().toString().slice(-4)}`;
     const [invRes] = await conn.query(
-      `INSERT INTO invoices (invoice_number, order_id, customer_name, total_amount, status)
-       VALUES (?, ?, ?, ?, 'PAID')`,
+      `INSERT INTO invoices (invoice_number, order_id, customer_name, total_amount, tax_amount, date, status)
+       VALUES (?, ?, ?, ?, 0.00, CURDATE(), 'PAID')`,
       [invoiceNum, orderId, customerName, finalTotal]
     );
 
@@ -2646,13 +2739,51 @@ app.post('/api/orders', async (req, res) => {
     const deliveryCode = `DEL-${orderId}-${Math.floor(100 + Math.random() * 900)}`;
     const delQuery = targetDeliveryDateParam
       ? `INSERT INTO deliveries (delivery_code, order_id, business_officer_id, vehicle_number, driver_name, driver_phone, destination_address, delivery_date, status)
-         VALUES (?, ?, 2, 'WP CAD-4521', 'Sunil Shantha', '+94 77 123 4567', ?, ?, 'SCHEDULED')`
+         VALUES (?, ?, ?, 'WP CAD-4521', 'Sunil Shantha', '+94 77 123 4567', ?, ?, 'SCHEDULED')`
       : `INSERT INTO deliveries (delivery_code, order_id, business_officer_id, vehicle_number, driver_name, driver_phone, destination_address, delivery_date, status)
-         VALUES (?, ?, 2, 'WP CAD-4521', 'Sunil Shantha', '+94 77 123 4567', ?, DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'SCHEDULED')`;
+         VALUES (?, ?, ?, 'WP CAD-4521', 'Sunil Shantha', '+94 77 123 4567', ?, DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'SCHEDULED')`;
     const delParams = targetDeliveryDateParam
-      ? [deliveryCode, orderId, address, targetDeliveryDateParam]
-      : [deliveryCode, orderId, address];
+      ? [deliveryCode, orderId, officerId, address, targetDeliveryDateParam]
+      : [deliveryCode, orderId, officerId, address];
     await conn.query(delQuery, delParams);
+
+    // 6. Notify Business Officer & all involved Suppliers
+    const supplierCount = supplierIdSet.size;
+    const boMsg = `New paid order #${orderCode} (Rs. ${finalTotal.toFixed(2)}) from ${customerName || 'Customer'} involving ${supplierCount} supplier${supplierCount === 1 ? '' : 's'}. Ready to process.`;
+    try {
+      await conn.query(
+        `INSERT INTO notifications (order_id, user_id, role, title, message, type, status, is_read)
+         VALUES (?, ?, 'BUSINESS_OFFICER', 'New Paid Order', ?, 'ORDER', 'UNREAD', 0)`,
+        [orderId, officerId, boMsg]
+      );
+    } catch (_) {
+      try {
+        await conn.query(
+          `INSERT INTO notifications (order_id, user_id, message, status) VALUES (?, ?, ?, 'UNREAD')`,
+          [orderId, officerId, boMsg]
+        );
+      } catch (__) { }
+    }
+
+    for (const sid of supplierIdSet) {
+      const supItems = verifiedItems.filter(v => v.supplier_id === sid);
+      const supDesc = supItems.map(v => `${v.qty}x ${v.name}`).join(', ');
+      const supMsg = `New customer order #${orderCode} includes your flowers: ${supDesc}.`;
+      try {
+        await conn.query(
+          `INSERT INTO notifications (order_id, user_id, role, title, message, type, status, is_read)
+           VALUES (?, ?, 'SUPPLIER', 'New Order Items', ?, 'ORDER', 'UNREAD', 0)`,
+          [orderId, sid, supMsg]
+        );
+      } catch (_) {
+        try {
+          await conn.query(
+            `INSERT INTO notifications (order_id, user_id, message, status) VALUES (?, ?, ?, 'UNREAD')`,
+            [orderId, sid, supMsg]
+          );
+        } catch (__) { }
+      }
+    }
 
     await conn.commit();
     return res.status(201).json({
@@ -2660,6 +2791,9 @@ app.post('/api/orders', async (req, res) => {
       message: 'Order created successfully!',
       order_id: orderId,
       order_code: orderCode,
+      officer_id: officerId,
+      supplier_ids: Array.from(supplierIdSet),
+      invoice_id: invRes.insertId,
       total_amount: finalTotal,
       delivery_address: address,
       status: 'PENDING',
@@ -2673,7 +2807,7 @@ app.post('/api/orders', async (req, res) => {
       }
     });
   } catch (error) {
-    try { await conn.rollback(); } catch (_) {}
+    try { await conn.rollback(); } catch (_) { }
     console.error('Place Order Error:', error);
     return res.status(500).json({ success: false, message: 'Order placement failed', error: error.message });
   } finally {
@@ -2840,7 +2974,7 @@ app.get('/api/orders/:orderId', async (req, res) => {
         );
         if (supRows.length > 0) supplierInfo = supRows[0];
       }
-    } catch (_) {}
+    } catch (_) { }
 
     const itemsSubtotal = items.reduce((sum, it) => sum + ((parseFloat(it.price) || 0) * (parseInt(it.quantity, 10) || 0)), 0);
     const invoiceTotal = invoice[0] ? (parseFloat(invoice[0].total_amount) || 0) : itemsSubtotal;
@@ -3079,7 +3213,7 @@ app.put(['/api/orders/:orderId/status', '/api/supplier/orders/:orderId/status'],
       }
       try {
         await conn.query(`UPDATE deliveries SET status = 'CANCELLED' WHERE order_id = ?`, [orderId]);
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // Sync deliveries & settlement tables
@@ -3095,13 +3229,13 @@ app.put(['/api/orders/:orderId/status', '/api/supplier/orders/:orderId/status'],
            WHERE order_id = ?`,
           [vehicle_number || null, driver_name || null, driver_phone || null, orderId]
         );
-      } catch (_) {}
+      } catch (_) { }
     } else if (resolvedStatus === 'DELIVERED') {
       try {
         await conn.query(`UPDATE deliveries SET status = 'DELIVERED' WHERE order_id = ?`, [orderId]);
         await conn.query(`UPDATE orders SET payment_status = 'PAID' WHERE order_id = ?`, [orderId]);
         await conn.query(`UPDATE invoices SET status = 'PAID' WHERE order_id = ?`, [orderId]);
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // Add customer notification
@@ -3112,7 +3246,7 @@ app.put(['/api/orders/:orderId/status', '/api/supplier/orders/:orderId/status'],
         'INSERT INTO notifications (user_id, order_id, title, message, status) VALUES (?, ?, ?, ?, "UNREAD")',
         [custId, orderId, `Order ${resolvedFulfilment}`, `Your floral order ${code} is now ${resolvedFulfilment}.`]
       );
-    } catch (_) {}
+    } catch (_) { }
 
     await conn.commit();
     return res.json({
@@ -3122,7 +3256,7 @@ app.put(['/api/orders/:orderId/status', '/api/supplier/orders/:orderId/status'],
       fulfilment_status: resolvedFulfilment
     });
   } catch (error) {
-    try { await conn.rollback(); } catch (_) {}
+    try { await conn.rollback(); } catch (_) { }
     console.error('Update Order Status Error:', error);
     return res.status(500).json({ success: false, error: error.message });
   } finally {
@@ -3170,7 +3304,7 @@ async function handleBulkStockUpdate(req, res) {
     await conn.commit();
     return res.json({ success: true, message: `Successfully updated ${updatedCount} flower stock quantities`, updated_count: updatedCount });
   } catch (error) {
-    try { await conn.rollback(); } catch (_) {}
+    try { await conn.rollback(); } catch (_) { }
     console.error('Bulk Stock Update Error:', error);
     return res.status(500).json({ success: false, error: error.message });
   } finally {
@@ -3554,18 +3688,23 @@ app.get([
 
         SELECT
           (100000 + sp.supplier_payment_id) AS supplier_payment_id,
-          sp.place_order_id,
-          CONCAT('#PB-BATCH-', sp.place_order_id) AS order_code,
+          COALESCE(sp.order_id, sp.place_order_id) AS place_order_id,
+          COALESCE(
+            CASE WHEN o_sp.order_code LIKE '#%' THEN o_sp.order_code ELSE CONCAT('#', o_sp.order_code) END,
+            CONCAT('#PB-BATCH-', sp.place_order_id),
+            CONCAT('#PAY-', sp.supplier_payment_id)
+          ) AS order_code,
           sp.amount,
           CONCAT('Rs. ', FORMAT(sp.amount, 0)) AS amount_formatted,
           CASE UPPER(COALESCE(sp.payment_method, 'BANK_TRANSFER'))
             WHEN 'CASH' THEN 'Cash Settlement'
             ELSE 'Bank Transfer'
           END AS payment_method,
-          CONCAT('BATCH-', sp.supplier_payment_id) AS payment_reference,
+          COALESCE(NULLIF(TRIM(sp.reference_note), ''), CONCAT('SETTLE-', sp.supplier_payment_id)) AS payment_reference,
           sp.payment_date,
           sp.status
         FROM supplier_payments sp
+        LEFT JOIN orders o_sp ON sp.order_id = o_sp.order_id
         WHERE UPPER(COALESCE(sp.status, '')) = 'COMPLETED'
           ${spWhere}
       ) combined_payouts
@@ -3699,8 +3838,8 @@ app.get(['/api/suppliers/status', '/api/supplier/status', '/api/supplier/status/
     const supCode = s.supplier_code || `SUP-2026-${String(s.supplier_id).padStart(4, '0')}`;
 
     if (approved && (Number(s.is_approved) !== 1 || String(s.status || '').toUpperCase() !== 'ACTIVE')) {
-      pool.query('UPDATE suppliers SET is_approved = 1 WHERE supplier_id = ?', [s.supplier_id]).catch(() => {});
-      pool.query('UPDATE users SET status = "ACTIVE" WHERE user_id = ?', [s.supplier_id]).catch(() => {});
+      pool.query('UPDATE suppliers SET is_approved = 1 WHERE supplier_id = ?', [s.supplier_id]).catch(() => { });
+      pool.query('UPDATE users SET status = "ACTIVE" WHERE user_id = ?', [s.supplier_id]).catch(() => { });
     }
 
     return res.json({
@@ -3735,21 +3874,45 @@ app.post('/api/supplier/declare-flowers', async (req, res) => {
     let resolvedPrice = parseFloat(supply_price) || 0;
     const capInt = Math.max(0, parseInt(capacity, 10) || 0);
 
-    // If flower_name is passed, match or insert into flowers
+    // If flower_name is passed, match THIS supplier's flower or create a new supplier-scoped listing
     if (!resolvedFlowerId && flower_name) {
-      const [fRows] = await pool.query('SELECT flower_id, unit_price FROM flowers WHERE LOWER(name) = LOWER(?) OR name LIKE ? LIMIT 1', [flower_name.trim(), `%${flower_name.trim()}%`]);
-      if (fRows.length > 0) {
-        resolvedFlowerId = fRows[0].flower_id;
-        if (!supply_price) resolvedPrice = parseFloat(fRows[0].unit_price) || 0;
+      const cleanName = flower_name.trim();
+      const [ownRows] = await pool.query(
+        'SELECT flower_id, unit_price FROM flowers WHERE supplier_id = ? AND LOWER(name) = LOWER(?) LIMIT 1',
+        [suppId, cleanName]
+      );
+      if (ownRows.length > 0) {
+        resolvedFlowerId = ownRows[0].flower_id;
+        if (!supply_price) resolvedPrice = parseFloat(ownRows[0].unit_price) || 0;
         if (capInt > 0) {
-          await pool.query('UPDATE flowers SET stock_quantity = COALESCE(stock_quantity, 0) + ? WHERE flower_id = ?', [capInt, resolvedFlowerId]);
+          await pool.query('UPDATE flowers SET stock_quantity = COALESCE(stock_quantity, 0) + ?, stock = COALESCE(stock, 0) + ? WHERE flower_id = ?', [capInt, capInt, resolvedFlowerId]);
           await pool.query('UPDATE inventory SET stock_quantity = COALESCE(stock_quantity, 0) + ?, last_restocked = CURRENT_TIMESTAMP WHERE flower_id = ?', [capInt, resolvedFlowerId]);
         }
+        if (resolvedPrice > 0) {
+          await pool.query('UPDATE flowers SET unit_price = ? WHERE flower_id = ?', [resolvedPrice, resolvedFlowerId]);
+        }
       } else {
+        // Inherit category, color, image_url & description from any existing catalog flower with matching name
+        const [templateRows] = await pool.query(
+          'SELECT category, color, image_url, description, unit_price FROM flowers WHERE LOWER(name) = LOWER(?) OR name LIKE ? LIMIT 1',
+          [cleanName, `%${cleanName}%`]
+        );
+        const tmpl = templateRows[0] || {};
+        if (!resolvedPrice && tmpl.unit_price) resolvedPrice = parseFloat(tmpl.unit_price) || 0;
         const initialStock = capInt;
         const [insF] = await pool.query(
-          'INSERT INTO flowers (name, category, color, unit_price, description, stock_quantity, supplier_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [flower_name.trim(), flower_name.trim(), 'Multi', resolvedPrice, 'Locally declared farm blossom', initialStock, suppId]
+          'INSERT INTO flowers (name, category, color, unit_price, image_url, description, stock_quantity, stock, supplier_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            cleanName,
+            tmpl.category || cleanName,
+            tmpl.color || 'Multi',
+            resolvedPrice,
+            tmpl.image_url || '',
+            tmpl.description || 'Locally declared farm blossom',
+            initialStock,
+            initialStock,
+            suppId
+          ]
         );
         resolvedFlowerId = insF.insertId;
         await pool.query(
@@ -3880,7 +4043,7 @@ const getSupplierDashboardData = async (rawSupplierId) => {
     if (declCount > suppliedVarieties) {
       suppliedVarieties = declCount;
     }
-  } catch (_) {}
+  } catch (_) { }
 
   // 4. Real Total Payouts scoped to this supplier: DELIVERED orders + completed batch settlements
   const [deliveredEarnRows] = await pool.query(`
@@ -3909,7 +4072,7 @@ const getSupplierDashboardData = async (rawSupplierId) => {
       [resolvedSupplierId, resolvedSupplierId]
     );
     batchSettlementTotal = parseFloat(batchEarnRows[0]?.batch_total || 0);
-  } catch (_) {}
+  } catch (_) { }
   const totalPayouts = Math.max(0, deliveredOrdersTotal + batchSettlementTotal);
   const formattedPayouts = totalPayouts > 0
     ? 'Rs. ' + Math.round(totalPayouts).toLocaleString('en-US')
@@ -3927,7 +4090,7 @@ const getSupplierDashboardData = async (rawSupplierId) => {
       const top = feed[0];
       latestNotification = `${top.title} · ${top.subtitle}`;
     }
-  } catch (_) {}
+  } catch (_) { }
 
   return {
     success: true,

@@ -2,10 +2,11 @@ const mysql = require('mysql2/promise');
 
 // MySQL Connection Pool with automatic reconnection
 const pool = mysql.createPool({
-  host: 'localhost',
-  user: 'root',
-  password: '',
-  database: 'petalio_blossom',
+  host: process.env.DB_HOST || 'localhost',
+  port: parseInt(process.env.DB_PORT || '3307'),
+  user: process.env.DB_USER || 'root',
+  password: process.env.DB_PASSWORD || '',
+  database: process.env.DB_NAME || 'petalio_blossom',
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,

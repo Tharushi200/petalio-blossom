@@ -479,9 +479,7 @@ public class ProfileFragment extends Fragment {
             Toast.makeText(getContext(), "Bloom Points: " + currentLoyaltyPoints + " (Tier: " + (currentOrdersCount >= 5 ? "Gold Bloom Member" : "Bloom Member") + ")", Toast.LENGTH_SHORT).show();
         });
 
-        cardMetricWallet.setOnClickListener(v -> {
-            Toast.makeText(getContext(), "Petalio Wallet Balance: Rs. " + String.format(Locale.US, "%,d", Math.round(currentWalletCredits)) + " (5% Cashback Active)", Toast.LENGTH_SHORT).show();
-        });
+        cardMetricWallet.setOnClickListener(v -> showWalletDetailsDialog());
 
         // Bloom Rewards Club Redeem Dialog
         btnRedeemPoints.setOnClickListener(v -> showRedeemRewardsDialog());
@@ -535,11 +533,11 @@ public class ProfileFragment extends Fragment {
         etEditPhone.setText(PetalioUserPrefs.getUserPhone(requireContext()));
         etEditAddress.setText(PetalioUserPrefs.getUserAddress(requireContext()));
 
-        AlertDialog dialog = new AlertDialog.Builder(requireContext())
+        AlertDialog.Builder builder = new AlertDialog.Builder(requireContext())
                 .setView(dialogView)
-                .setCancelable(true)
-                .create();
+                .setCancelable(true);
 
+        AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
         }
@@ -617,6 +615,9 @@ public class ProfileFragment extends Fragment {
         });
 
         dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
     }
 
     private void showChangePasswordDialog() {
@@ -634,74 +635,90 @@ public class ProfileFragment extends Fragment {
         Button btnCancel = dialogView.findViewById(R.id.btnCancelChangePassword);
         Button btnSubmit = dialogView.findViewById(R.id.btnSubmitChangePassword);
 
-        AlertDialog dialog = new AlertDialog.Builder(requireContext())
-                .setView(dialogView)
-                .setCancelable(true)
-                .create();
+        if (btnCancel != null) {
+            AnimationUtilsHelper.applyPressScale(btnCancel);
+        }
+        if (btnSubmit != null) {
+            AnimationUtilsHelper.applyPressScale(btnSubmit);
+        }
 
+        AlertDialog.Builder builder = new AlertDialog.Builder(requireContext())
+                .setView(dialogView)
+                .setCancelable(true);
+
+        AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
         }
 
-        btnCancel.setOnClickListener(v -> dialog.dismiss());
+        if (btnCancel != null) {
+            btnCancel.setOnClickListener(v -> dialog.dismiss());
+        }
 
-        btnSubmit.setOnClickListener(v -> {
-            tilCurrentPass.setError(null);
-            tilNewPass.setError(null);
-            tilConfirmPass.setError(null);
+        if (btnSubmit != null) {
+            btnSubmit.setOnClickListener(v -> {
+                if (tilCurrentPass != null) tilCurrentPass.setError(null);
+                if (tilNewPass != null) tilNewPass.setError(null);
+                if (tilConfirmPass != null) tilConfirmPass.setError(null);
 
-            String currentPass = etCurrentPass.getText() != null ? etCurrentPass.getText().toString().trim() : "";
-            String newPass = etNewPass.getText() != null ? etNewPass.getText().toString().trim() : "";
-            String confirmPass = etConfirmPass.getText() != null ? etConfirmPass.getText().toString().trim() : "";
+                String currentPass = etCurrentPass != null && etCurrentPass.getText() != null ? etCurrentPass.getText().toString().trim() : "";
+                String newPass = etNewPass != null && etNewPass.getText() != null ? etNewPass.getText().toString().trim() : "";
+                String confirmPass = etConfirmPass != null && etConfirmPass.getText() != null ? etConfirmPass.getText().toString().trim() : "";
 
-            if (currentPass.isEmpty()) {
-                tilCurrentPass.setError("Enter current password");
-                return;
-            }
-            if (newPass.length() < 6) {
-                tilNewPass.setError("Password must be at least 6 characters");
-                return;
-            }
-            if (!newPass.equals(confirmPass)) {
-                tilConfirmPass.setError("Passwords do not match");
-                return;
-            }
+                if (currentPass.isEmpty()) {
+                    if (tilCurrentPass != null) tilCurrentPass.setError("Enter current password");
+                    return;
+                }
+                if (newPass.length() < 6) {
+                    if (tilNewPass != null) tilNewPass.setError("Password must be at least 6 characters");
+                    return;
+                }
+                if (!newPass.equals(confirmPass)) {
+                    if (tilConfirmPass != null) tilConfirmPass.setError("Passwords do not match");
+                    return;
+                }
 
-            btnSubmit.setEnabled(false);
-            btnSubmit.setText("Updating...");
+                btnSubmit.setEnabled(false);
+                btnSubmit.setText("Updating...");
 
-            ApiClient.getApiService(requireContext()).changePassword(
-                    new ChangePasswordRequest(currentUserId, currentPass, newPass)
-            ).enqueue(new Callback<CommonResponse>() {
-                @Override
-                public void onResponse(Call<CommonResponse> call, Response<CommonResponse> response) {
-                    if (!isAdded() || getContext() == null) return;
-                    btnSubmit.setEnabled(true);
-                    btnSubmit.setText("Update Password");
+                int uid = (currentUserId > 0) ? currentUserId : resolveActiveCustomerId();
 
-                    if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
-                        Toast.makeText(getContext(), "Password changed successfully! Please use your new password next time.", Toast.LENGTH_LONG).show();
-                        dialog.dismiss();
-                    } else {
-                        String msg = (response.body() != null && response.body().getMessage() != null && !response.body().getMessage().trim().isEmpty())
-                                ? response.body().getMessage()
-                                : ApiClient.extractErrorMessage(response, "Failed to change password. Check current password.");
-                        tilCurrentPass.setError(msg);
-                        Toast.makeText(getContext(), msg, Toast.LENGTH_LONG).show();
+                ApiClient.getApiService(requireContext()).changePassword(
+                        new ChangePasswordRequest(uid, currentPass, newPass)
+                ).enqueue(new Callback<CommonResponse>() {
+                    @Override
+                    public void onResponse(Call<CommonResponse> call, Response<CommonResponse> response) {
+                        if (!isAdded() || getContext() == null) return;
+                        btnSubmit.setEnabled(true);
+                        btnSubmit.setText("Update Password");
+
+                        if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
+                            Toast.makeText(getContext(), "Password changed successfully! Please use your new password next time.", Toast.LENGTH_LONG).show();
+                            dialog.dismiss();
+                        } else {
+                            String msg = (response.body() != null && response.body().getMessage() != null && !response.body().getMessage().trim().isEmpty())
+                                    ? response.body().getMessage()
+                                    : ApiClient.extractErrorMessage(response, "Failed to change password. Check current password.");
+                            if (tilCurrentPass != null) tilCurrentPass.setError(msg);
+                            Toast.makeText(getContext(), msg, Toast.LENGTH_LONG).show();
+                        }
                     }
-                }
 
-                @Override
-                public void onFailure(Call<CommonResponse> call, Throwable t) {
-                    if (!isAdded() || getContext() == null) return;
-                    btnSubmit.setEnabled(true);
-                    btnSubmit.setText("Update Password");
-                    Toast.makeText(getContext(), "Network error: Unable to contact server", Toast.LENGTH_SHORT).show();
-                }
+                    @Override
+                    public void onFailure(Call<CommonResponse> call, Throwable t) {
+                        if (!isAdded() || getContext() == null) return;
+                        btnSubmit.setEnabled(true);
+                        btnSubmit.setText("Update Password");
+                        Toast.makeText(getContext(), "Network error: Unable to contact server", Toast.LENGTH_SHORT).show();
+                    }
+                });
             });
-        });
+        }
 
         dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
     }
 
     private void openFloristSupportWhatsApp() {
@@ -716,6 +733,24 @@ public class ProfileFragment extends Fragment {
         } catch (Exception e) {
             Toast.makeText(getContext(), "Florist Support Hotline: +94 77 422 8936\n(WhatsApp not installed)", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void showWalletDetailsDialog() {
+        if (getContext() == null || !isAdded()) return;
+
+        String formattedWallet = "Rs. " + String.format(Locale.US, "%,d", Math.round(currentWalletCredits));
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Petalio Floral Wallet")
+                .setMessage("Available Wallet Balance: " + formattedWallet + "\n\n"
+                        + "• 5% Automatic Cashback on every fresh bouquet order\n"
+                        + "• Loyalty Points Conversion: 500 Bloom Points = Rs. 500\n"
+                        + "• Seamless instant checkout deduction on your next floral delivery\n\n"
+                        + "Current Loyalty Points: " + currentLoyaltyPoints + " Points")
+                .setPositiveButton("Redeem Points", (dialog, which) -> {
+                    showRedeemRewardsDialog();
+                })
+                .setNegativeButton("Close", null)
+                .show();
     }
 
     private void showRedeemRewardsDialog() {
@@ -828,11 +863,11 @@ public class ProfileFragment extends Fragment {
         etDate.setText(PetalioUserPrefs.getScopedString(requireContext(), KEY_REMINDER_DATE, uid, ""));
         etPreset.setText(PetalioUserPrefs.getScopedString(requireContext(), KEY_REMINDER_PRESET, uid, ""));
 
-        AlertDialog dialog = new AlertDialog.Builder(requireContext())
+        AlertDialog.Builder builder = new AlertDialog.Builder(requireContext())
                 .setView(dialogView)
-                .setCancelable(true)
-                .create();
+                .setCancelable(true);
 
+        AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
         }
@@ -858,6 +893,9 @@ public class ProfileFragment extends Fragment {
         });
 
         dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
     }
 
     private void saveReminderToBackend(String title, String date, String preset) {
@@ -923,9 +961,7 @@ public class ProfileFragment extends Fragment {
                 .setMessage("Are you sure you want to sign out from Petalio Blossom?")
                 .setPositiveButton("Sign Out", (dialog, which) -> {
                     // Clear active Cart, User Preferences, and in-memory Browse caches
-                    CartManager.getInstance(requireContext()).clearCart();
-                    PetalioUserPrefs.clear(requireContext());
-                    BrowseFragment.clearCache();
+                    SessionManager.getInstance().logout(requireContext());
                     lastLoadedUserId = -1;
 
                     Toast.makeText(requireContext(), "Signed out successfully", Toast.LENGTH_SHORT).show();

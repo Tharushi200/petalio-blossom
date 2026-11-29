@@ -131,6 +131,12 @@ export default function Orders() {
   const [dispatchTarget, setDispatchTarget] = useState(null);
   const [driverName, setDriverName] = useState('Kamal Bandara (Van #PB-04)');
 
+  // Pay Supplier Modal
+  const [payModal, setPayModal] = useState(null); // { order, share }
+  const [payMethod, setPayMethod] = useState('BANK_TRANSFER');
+  const [payNote, setPayNote] = useState('');
+  const [payLoading, setPayLoading] = useState(false);
+
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
@@ -162,7 +168,8 @@ export default function Orders() {
               qty: it.quantity,
               unitPrice: parseFloat(it.price) || 300
             })),
-            driver: 'Assigned Driver'
+            driver: 'Assigned Driver',
+            supplier_shares: dbO.supplier_shares || []
           }));
 
           const dbIds = new Set(dbMapped.map((m) => m.id));
@@ -258,6 +265,42 @@ export default function Orders() {
         // Silent catch
       }
     }
+  };
+
+  // ── Pay Supplier Share ──────────────────────────────────────────────────────
+  const handlePaySupplier = async () => {
+    if (!payModal) return;
+    setPayLoading(true);
+    try {
+      const res = await api.paySupplier({
+        order_id: payModal.order.order_id,
+        supplier_id: payModal.share.supplier_id,
+        amount: payModal.share.share_amount,
+        payment_method: payMethod,
+        reference_note: payNote || `Order ${payModal.order.id} share`
+      });
+      if (res && res.success) {
+        showToast(`✅ Rs. ${Math.round(payModal.share.share_amount).toLocaleString()} paid to ${payModal.share.supplier_name}`);
+        setOrders((prev) =>
+          prev.map((o) => {
+            if (o.order_id !== payModal.order.order_id) return o;
+            return {
+              ...o,
+              supplier_shares: (o.supplier_shares || []).map((s) =>
+                s.supplier_id === payModal.share.supplier_id ? { ...s, is_paid: true } : s
+              )
+            };
+          })
+        );
+        setPayModal(null);
+        setPayNote('');
+      } else {
+        showToast(`❌ ${(res && res.message) || 'Payment failed'}`);
+      }
+    } catch {
+      showToast('❌ Network error while processing payment');
+    }
+    setPayLoading(false);
   };
 
   // ── Create New Order Submit ─────────────────────────────────────────────────
@@ -717,6 +760,32 @@ export default function Orders() {
                         Completed
                       </span>
                     )}
+
+                    {/* Supplier Shares — show for PROCESSING / IN_TRANSIT / DELIVERED */}
+                    {(order.supplier_shares || []).length > 0 &&
+                      (order.status === 'DELIVERED' || order.status === 'PROCESSING' || order.status === 'IN_TRANSIT') && (
+                      <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.3rem', borderTop: '1px dashed var(--pb-border)', paddingTop: '0.4rem' }}>
+                        <div style={{ fontSize: '0.68rem', color: 'var(--pb-text-muted)', fontWeight: 700, letterSpacing: '0.03em', textTransform: 'uppercase' }}>Supplier Shares</div>
+                        {(order.supplier_shares || []).map((share) => (
+                          <div key={share.supplier_id} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.74rem', color: 'var(--pb-text-muted)' }}>
+                              🌿 <strong style={{ color: 'var(--pb-plum)' }}>{share.supplier_name}</strong>: Rs. {Math.round(share.share_amount).toLocaleString()}
+                            </span>
+                            {share.is_paid ? (
+                              <span style={{ fontSize: '0.7rem', color: '#15803D', fontWeight: 700, background: '#DCFCE7', padding: '1px 6px', borderRadius: '4px' }}>✓ Settled</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => { setPayModal({ order, share }); setPayMethod('BANK_TRANSFER'); setPayNote(''); }}
+                                style={{ padding: '2px 8px', background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '6px', fontSize: '0.71rem', fontWeight: 700, color: '#1D4ED8', cursor: 'pointer' }}
+                              >
+                                💳 Pay
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </td>
                 </tr>
               );
@@ -944,6 +1013,77 @@ export default function Orders() {
               </Button>
               <Button variant="primary" size="sm" onClick={handleConfirmDispatch} style={{ flex: 1 }}>
                 Confirm Dispatch
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Pay Supplier Modal ───────────────────────────────────── */}
+      {payModal && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', backdropFilter: 'blur(3px)' }}
+          onClick={() => setPayModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: 'var(--pb-surface)', borderRadius: '16px', width: '100%', maxWidth: '420px', padding: '1.5rem', boxShadow: '0 20px 40px rgba(0,0,0,0.2)', border: '1.5px solid var(--pb-border)' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <DollarSign size={22} color="var(--pb-rose)" />
+                <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--pb-plum)', margin: 0 }}>Pay Supplier Share</h3>
+              </div>
+              <button type="button" onClick={() => setPayModal(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--pb-text-muted)' }}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <p style={{ fontSize: '0.84rem', color: 'var(--pb-text-muted)', margin: '0 0 1rem' }}>
+              Order <strong style={{ color: 'var(--pb-plum)' }}>{payModal.order.id}</strong> · <strong style={{ color: 'var(--pb-plum)' }}>{payModal.share.supplier_name}</strong>
+            </p>
+
+            <div style={{ background: 'var(--pb-blush)', borderRadius: '10px', padding: '0.85rem 1rem', marginBottom: '1.25rem' }}>
+              <div style={{ fontSize: '0.72rem', color: 'var(--pb-text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Amount Due</div>
+              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--pb-plum)', margin: '0.2rem 0' }}>
+                Rs. {Math.round(payModal.share.share_amount).toLocaleString()}
+              </div>
+              {(payModal.share.items_summary || []).length > 0 && (
+                <div style={{ fontSize: '0.74rem', color: 'var(--pb-text-muted)' }}>
+                  {payModal.share.items_summary.join(' · ')}
+                </div>
+              )}
+            </div>
+
+            <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--pb-plum)', display: 'block', marginBottom: '0.4rem' }}>Payment Method</label>
+            <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.1rem' }}>
+              {['BANK_TRANSFER', 'CASH'].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setPayMethod(m)}
+                  style={{ flex: 1, padding: '0.5rem', borderRadius: '8px', border: `1.5px solid ${payMethod === m ? 'var(--pb-plum)' : 'var(--pb-border)'}`, background: payMethod === m ? 'var(--pb-blush)' : 'var(--pb-surface)', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', color: 'var(--pb-plum)', transition: 'all 0.15s' }}
+                >
+                  {m === 'BANK_TRANSFER' ? '🏦 Bank Transfer' : '💵 Cash'}
+                </button>
+              ))}
+            </div>
+
+            <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--pb-plum)', display: 'block', marginBottom: '0.4rem' }}>Reference Note <span style={{ fontWeight: 400, color: 'var(--pb-text-muted)' }}>(optional)</span></label>
+            <input
+              type="text"
+              value={payNote}
+              onChange={(e) => setPayNote(e.target.value)}
+              placeholder="e.g. TT ref #12345"
+              style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1.5px solid var(--pb-border)', fontSize: '0.84rem', marginBottom: '1.25rem', boxSizing: 'border-box', outline: 'none' }}
+            />
+
+            <div style={{ display: 'flex', gap: '0.75rem' }}>
+              <Button variant="outline" size="sm" onClick={() => setPayModal(null)} disabled={payLoading} style={{ flex: 1 }}>
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" onClick={handlePaySupplier} disabled={payLoading} style={{ flex: 1 }}>
+                {payLoading ? '⏳ Processing...' : '✓ Confirm Payment'}
               </Button>
             </div>
           </div>

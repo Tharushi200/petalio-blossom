@@ -54,6 +54,9 @@ public interface ApiService {
     @PUT("users/{userId}/profile")
     Call<UserProfileResponse> updateUserProfile(@Path("userId") int userId, @Body UpdateProfileRequest request);
 
+    @PUT("users/profile")
+    Call<UserProfileResponse> updateUserProfileDirect(@Body UpdateProfileRequest request);
+
     @GET("notifications/{userId}")
     Call<NotificationsResponse> getNotifications(@Path("userId") int userId);
 
@@ -63,7 +66,13 @@ public interface ApiService {
     @POST("reminders")
     Call<CommonResponse> saveReminder(@Body ReminderDto request);
 
+    @DELETE("reminders/{id}")
+    Call<CommonResponse> deleteReminder(@Path("id") int reminderId);
+
     // 2. Flowers Catalog & Live Inventory
+    @GET("suppliers")
+    Call<SuppliersResponse> getSuppliers();
+
     @GET("flowers")
     Call<FlowersResponse> getFlowers();
 
@@ -99,6 +108,9 @@ public interface ApiService {
     // 4. Ratings & Reviews
     @POST("reviews")
     Call<CommonResponse> submitReview(@Body ReviewRequest request);
+
+    @POST("flowers/{id}/reviews")
+    Call<CommonResponse> submitFlowerReview(@Path("id") int flowerId, @Body ReviewRequest request);
 
     // 5. Supplier Workflows & Stock
     @POST("supplier/stock-update")
@@ -169,6 +181,9 @@ public interface ApiService {
 
     @GET("notifications")
     Call<SupplierNotificationsResponse> getEstateAlerts(@Query("user_id") int userId, @Query("role") String role);
+
+    @GET("notifications")
+    Call<SupplierNotificationsResponse> getNotificationsForUser(@Query("user_id") int userId);
 
     @POST("supplier/harvest-fulfilment")
     Call<CommonResponse> submitHarvestFulfilment(@Body HarvestFulfilmentRequest request);

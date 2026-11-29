@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { api } from '../../api';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import {
@@ -365,8 +366,10 @@ function PendingCard({ grower, onApprove, onDecline }) {
           <span style={s.detailValue}>{grower.capacity}</span>
         </div>
         <div style={s.detailItem}>
-          <span style={s.detailLabel}>Application ID</span>
-          <span style={{ ...s.detailValue, fontSize: '0.82rem', color: '#aaa', fontFamily: 'monospace' }}>{grower.id}</span>
+          <span style={s.detailLabel}>Payment Ref</span>
+          <span style={{ ...s.detailValue, fontSize: '0.82rem', color: grower.regPaymentRef ? '#1D4ED8' : '#aaa', fontFamily: 'monospace' }}>
+            {grower.regPaymentRef ? `${grower.regPaymentRef} (Rs. ${Math.round(grower.regPaymentAmount || 2500).toLocaleString()})` : grower.id}
+          </span>
         </div>
       </div>
 
@@ -444,12 +447,59 @@ export default function SupplierApprovals() {
   const [approvedList, setApprovedList] = useState(INITIAL_APPROVED);
   const [declinedList, setDeclinedList] = useState(INITIAL_DECLINED);
 
-  const handleApprove = (grower) => {
+  useEffect(() => {
+    let mounted = true;
+    api.getSuppliers()
+      .then((res) => {
+        if (!mounted || !res || !res.success || !Array.isArray(res.data) || res.data.length === 0) return;
+        const pend = [];
+        const appr = [];
+        const decl = [];
+        res.data.forEach((sup) => {
+          const item = {
+            id: sup.supplier_code || `SUP-${sup.supplier_id}`,
+            supplier_id: sup.supplier_id,
+            farm: sup.supplier_name,
+            owner: sup.owner_name || sup.supplier_name,
+            city: sup.city || 'Sri Lanka',
+            crop: '🌸 Cut Flowers',
+            capacity: `${(sup.monthly_capacity || 15000).toLocaleString()} stems/mo`,
+            days: 1,
+            regPaymentRef: sup.reg_payment_ref || null,
+            regPaymentAmount: sup.reg_payment_amount ? parseFloat(sup.reg_payment_amount) : null
+          };
+          if (sup.is_approved) {
+            appr.push(item);
+          } else if (sup.user_status === 'REJECTED') {
+            decl.push(item);
+          } else {
+            pend.push(item);
+          }
+        });
+        setPendingList(pend);
+        setApprovedList(appr);
+        setDeclinedList(decl);
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
+  const handleApprove = async (grower) => {
+    if (grower.supplier_id) {
+      try {
+        await api.updateSupplierApproval(grower.supplier_id, 'APPROVE');
+      } catch (_) {}
+    }
     setPendingList((prev) => prev.filter((g) => g.id !== grower.id));
     setApprovedList((prev) => [{ ...grower }, ...prev]);
   };
 
-  const handleDecline = (grower) => {
+  const handleDecline = async (grower) => {
+    if (grower.supplier_id) {
+      try {
+        await api.updateSupplierApproval(grower.supplier_id, 'DECLINE');
+      } catch (_) {}
+    }
     setPendingList((prev) => prev.filter((g) => g.id !== grower.id));
     setDeclinedList((prev) => [{ ...grower }, ...prev]);
   };
