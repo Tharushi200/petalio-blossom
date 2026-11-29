@@ -2006,14 +2006,18 @@ app.get('/api/flowers', async (req, res) => {
         f.description,
         f.created_at,
         f.supplier_id,
-        COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock_quantity,
-        COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock,
-        COALESCE(MAX(i.reorder_level), 30) AS reorder_level,
+        COALESCE(f.stock_quantity, i.stock_quantity, 0) AS stock_quantity,
+        COALESCE(f.stock_quantity, i.stock_quantity, 0) AS stock,
+        COALESCE(i.reorder_level, 30) AS reorder_level,
         COALESCE(sales.sold_count, 0) AS sold_count,
         COALESCE(reviews.avg_rating, 5.0) AS avg_rating,
         COALESCE(reviews.review_count, 0) AS review_count
       FROM flowers f
-      LEFT JOIN inventory i ON f.flower_id = i.flower_id
+      LEFT JOIN (
+        SELECT flower_id, MAX(stock_quantity) AS stock_quantity, MAX(reorder_level) AS reorder_level
+        FROM inventory
+        GROUP BY flower_id
+      ) i ON f.flower_id = i.flower_id
       LEFT JOIN (
         SELECT flower_id, COALESCE(SUM(quantity), 0) AS sold_count
         FROM order_items
@@ -2025,7 +2029,6 @@ app.get('/api/flowers', async (req, res) => {
         GROUP BY flower_id
       ) reviews ON f.flower_id = reviews.flower_id
       ${whereSql}
-      GROUP BY f.flower_id
       ORDER BY f.flower_id ASC
     `;
     const [flowers] = await pool.query(query, queryParams);
@@ -2047,7 +2050,7 @@ app.get('/api/flowers', async (req, res) => {
         created_at: f.created_at || ''
       };
     });
-    return res.json({ success: true, count: flowersFormatted.length, flowers: flowersFormatted });
+    return res.json({ success: true, count: flowersFormatted.length, flowers: flowersFormatted, data: flowersFormatted });
   } catch (error) {
     console.error('Get Flowers Error:', error);
     return res.status(500).json({ success: false, message: 'Failed to fetch flowers', error: error.message });
@@ -2078,14 +2081,18 @@ app.get('/api/flowers/:id', async (req, res) => {
     const [rows] = await pool.query(`
       SELECT 
         f.*,
-        COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock_quantity,
-        COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock,
-        COALESCE(MAX(i.reorder_level), 30) AS reorder_level,
+        COALESCE(f.stock_quantity, i.stock_quantity, 0) AS stock_quantity,
+        COALESCE(f.stock_quantity, i.stock_quantity, 0) AS stock,
+        COALESCE(i.reorder_level, 30) AS reorder_level,
         COALESCE(sales.sold_count, 0) AS sold_count,
         COALESCE(reviews.avg_rating, 0.0) AS avg_rating,
         COALESCE(reviews.review_count, 0) AS review_count
       FROM flowers f
-      LEFT JOIN inventory i ON f.flower_id = i.flower_id
+      LEFT JOIN (
+        SELECT flower_id, MAX(stock_quantity) AS stock_quantity, MAX(reorder_level) AS reorder_level
+        FROM inventory
+        GROUP BY flower_id
+      ) i ON f.flower_id = i.flower_id
       LEFT JOIN (
         SELECT flower_id, COALESCE(SUM(quantity), 0) AS sold_count
         FROM order_items
@@ -2097,7 +2104,6 @@ app.get('/api/flowers/:id', async (req, res) => {
         GROUP BY flower_id
       ) reviews ON f.flower_id = reviews.flower_id
       WHERE f.flower_id = ?
-      GROUP BY f.flower_id
     `, [req.params.id]);
 
     if (rows.length === 0) {
@@ -2307,15 +2313,19 @@ app.get('/api/wishlist', async (req, res) => {
         f.image_url,
         f.description,
         f.created_at,
-        COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock_quantity,
-        COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock,
+        COALESCE(f.stock_quantity, i.stock_quantity, 0) AS stock_quantity,
+        COALESCE(f.stock_quantity, i.stock_quantity, 0) AS stock,
         COALESCE(sales.sold_count, 0) AS sold_count,
         COALESCE(reviews.avg_rating, 5.0) AS avg_rating,
         COALESCE(reviews.avg_rating, 5.0) AS rating,
         COALESCE(reviews.review_count, 0) AS review_count
       FROM wishlists w
       JOIN flowers f ON w.flower_id = f.flower_id
-      LEFT JOIN inventory i ON f.flower_id = i.flower_id
+      LEFT JOIN (
+        SELECT flower_id, MAX(stock_quantity) AS stock_quantity, MAX(reorder_level) AS reorder_level
+        FROM inventory
+        GROUP BY flower_id
+      ) i ON f.flower_id = i.flower_id
       LEFT JOIN (
         SELECT flower_id, COALESCE(SUM(quantity), 0) AS sold_count
         FROM order_items
@@ -2327,7 +2337,6 @@ app.get('/api/wishlist', async (req, res) => {
         GROUP BY flower_id
       ) reviews ON f.flower_id = reviews.flower_id
       WHERE w.user_id = ?
-      GROUP BY w.wishlist_id, f.flower_id
       ORDER BY w.created_at DESC
     `;
     const [rows] = await pool.query(query, [userId]);

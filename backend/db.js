@@ -12,10 +12,12 @@ const pool = mysql.createPool({
   charset: 'utf8mb4'
 });
 
-// Test connection on startup
+// Test connection on startup and ensure tolerant sql_mode
 (async () => {
   try {
     const connection = await pool.getConnection();
+    await connection.query("SET GLOBAL sql_mode=(SELECT REPLACE(@@sql_mode,'ONLY_FULL_GROUP_BY',''))").catch(() => {});
+    await connection.query("SET SESSION sql_mode=(SELECT REPLACE(@@sql_mode,'ONLY_FULL_GROUP_BY',''))").catch(() => {});
     console.log("✓ Connected to MySQL database 'petalio_blossom' (localhost:3306)");
     connection.release();
   } catch (err) {

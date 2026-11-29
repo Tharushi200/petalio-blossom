@@ -28,6 +28,7 @@ const getAllFlowers = async (req, res) => {
     return res.json({
       success: true,
       data: rows,
+      flowers: rows,
       pagination: { total: count, page: parseInt(page), limit: parseInt(limit), pages: Math.ceil(count / limit) },
     });
   } catch (error) {
