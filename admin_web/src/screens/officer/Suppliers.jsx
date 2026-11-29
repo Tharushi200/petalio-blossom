@@ -86,6 +86,8 @@ export default function Suppliers() {
             city: s.city,
             address: s.address,
             monthlyCapacity: s.monthly_capacity || 15000,
+            declaredStems: s.declared_stems != null ? parseInt(s.declared_stems) : null,
+            flowerVarietyCount: s.flower_variety_count != null ? parseInt(s.flower_variety_count) : 0,
             isApproved: Boolean(s.is_approved),
             userStatus: s.user_status || (s.is_approved ? 'ACTIVE' : 'PENDING'),
             regPaymentRef: s.reg_payment_ref || null,
@@ -149,7 +151,8 @@ export default function Suppliers() {
   const totalSuppliers = suppliers.length;
   const approvedCount = suppliers.filter((s) => s.isApproved).length;
   const pendingCount = suppliers.filter((s) => !s.isApproved).length;
-  const totalCapacity = suppliers.reduce((acc, s) => acc + s.monthlyCapacity, 0);
+  const totalDeclaredStems = suppliers.reduce((acc, s) => acc + (s.declaredStems || 0), 0);
+  const totalCapacity = totalDeclaredStems > 0 ? totalDeclaredStems : suppliers.reduce((acc, s) => acc + s.monthlyCapacity, 0);
 
   // ── Search & Filter ─────────────────────────────────────────────────────────
   const filtered = useMemo(() => {
@@ -381,7 +384,7 @@ export default function Suppliers() {
             <Package size={22} />
           </div>
           <div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--pb-text-muted)', fontWeight: 600 }}>Monthly Supply Capacity</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--pb-text-muted)', fontWeight: 600 }}>{totalDeclaredStems > 0 ? 'Declared Supply (Stems)' : 'Monthly Supply Capacity'}</div>
             <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#2563EB' }}>{totalCapacity.toLocaleString()} <span style={{ fontSize: '0.75rem', fontWeight: 500 }}>stems</span></div>
           </div>
         </div>
@@ -470,8 +473,23 @@ export default function Suppliers() {
                   {sup.address}
                 </td>
 
-                <td style={{ padding: '0.85rem 1rem', fontWeight: 800, color: 'var(--pb-rose)' }}>
-                  {sup.monthlyCapacity.toLocaleString()} stems
+                <td style={{ padding: '0.85rem 1rem' }}>
+                  {sup.declaredStems != null && sup.declaredStems > 0 ? (
+                    <div>
+                      <div style={{ fontWeight: 800, color: 'var(--pb-rose)' }}>
+                        🌸 {sup.declaredStems.toLocaleString()} stems
+                      </div>
+                      {sup.flowerVarietyCount > 0 && (
+                        <div style={{ fontSize: '0.72rem', color: 'var(--pb-text-muted)' }}>
+                          {sup.flowerVarietyCount} variety{sup.flowerVarietyCount > 1 ? 'ies' : ''}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div style={{ color: 'var(--pb-text-muted)', fontSize: '0.8rem', fontStyle: 'italic' }}>
+                      No flowers declared
+                    </div>
+                  )}
                 </td>
 
                 <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>

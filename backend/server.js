@@ -4419,9 +4419,18 @@ app.get('/api/suppliers', async (req, res) => {
         s.reg_payment_ref,
         s.reg_payment_amount,
         s.reg_payment_date,
-        s.registered_date
+        s.registered_date,
+        COALESCE(sf_agg.declared_stems, 0) AS declared_stems,
+        COALESCE(sf_agg.flower_variety_count, 0) AS flower_variety_count
       FROM suppliers s
       JOIN users u ON s.supplier_id = u.user_id
+      LEFT JOIN (
+        SELECT supplier_user_id,
+               SUM(supply_capacity) AS declared_stems,
+               COUNT(DISTINCT flower_id) AS flower_variety_count
+        FROM supplier_flowers
+        GROUP BY supplier_user_id
+      ) sf_agg ON sf_agg.supplier_user_id = s.supplier_id
       WHERE UPPER(u.role) = 'SUPPLIER'
       ORDER BY s.supplier_id DESC
     `);
