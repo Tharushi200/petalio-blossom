@@ -479,9 +479,7 @@ public class ProfileFragment extends Fragment {
             Toast.makeText(getContext(), "Bloom Points: " + currentLoyaltyPoints + " (Tier: " + (currentOrdersCount >= 5 ? "Gold Bloom Member" : "Bloom Member") + ")", Toast.LENGTH_SHORT).show();
         });
 
-        cardMetricWallet.setOnClickListener(v -> {
-            Toast.makeText(getContext(), "Petalio Wallet Balance: Rs. " + String.format(Locale.US, "%,d", Math.round(currentWalletCredits)) + " (5% Cashback Active)", Toast.LENGTH_SHORT).show();
-        });
+        cardMetricWallet.setOnClickListener(v -> showWalletDetailsDialog());
 
         // Bloom Rewards Club Redeem Dialog
         btnRedeemPoints.setOnClickListener(v -> showRedeemRewardsDialog());
@@ -735,6 +733,24 @@ public class ProfileFragment extends Fragment {
         } catch (Exception e) {
             Toast.makeText(getContext(), "Florist Support Hotline: +94 77 422 8936\n(WhatsApp not installed)", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void showWalletDetailsDialog() {
+        if (getContext() == null || !isAdded()) return;
+
+        String formattedWallet = "Rs. " + String.format(Locale.US, "%,d", Math.round(currentWalletCredits));
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Petalio Floral Wallet")
+                .setMessage("Available Wallet Balance: " + formattedWallet + "\n\n"
+                        + "• 5% Automatic Cashback on every fresh bouquet order\n"
+                        + "• Loyalty Points Conversion: 500 Bloom Points = Rs. 500\n"
+                        + "• Seamless instant checkout deduction on your next floral delivery\n\n"
+                        + "Current Loyalty Points: " + currentLoyaltyPoints + " Points")
+                .setPositiveButton("Redeem Points", (dialog, which) -> {
+                    showRedeemRewardsDialog();
+                })
+                .setNegativeButton("Close", null)
+                .show();
     }
 
     private void showRedeemRewardsDialog() {

@@ -724,20 +724,10 @@ public class BrowseFragment extends Fragment {
                         if (!isAdded() || getContext() == null) return;
                         if (response.isSuccessful() && response.body() != null && response.body().getOrders() != null) {
                             List<OrderSummaryDto> orders = response.body().getOrders();
-                            int activeCount = 0;
-                            for (OrderSummaryDto o : orders) {
-                                String s = o.getStatus() != null ? o.getStatus().toUpperCase() : "";
-                                String fs = o.getFulfilmentStatus() != null ? o.getFulfilmentStatus().toUpperCase() : "";
-                                String ds = o.getDeliveryStatus() != null ? o.getDeliveryStatus().toUpperCase() : "";
-                                boolean isDeliveredOrCancelled = s.equals("DELIVERED") || fs.equals("DELIVERED") || ds.equals("DELIVERED")
-                                        || s.equals("CANCELLED") || fs.equals("CANCELLED");
-                                if (!isDeliveredOrCancelled) {
-                                    activeCount++;
-                                }
-                            }
+                            int count = orders.size();
                             if (badgeNotificationCount != null) {
-                                if (activeCount > 0) {
-                                    badgeNotificationCount.setText(String.valueOf(activeCount));
+                                if (count > 0) {
+                                    badgeNotificationCount.setText(String.valueOf(count));
                                     badgeNotificationCount.setVisibility(View.VISIBLE);
                                 } else {
                                     badgeNotificationCount.setVisibility(View.GONE);
@@ -847,18 +837,10 @@ public class BrowseFragment extends Fragment {
                                 rvNotifications.setVisibility(View.VISIBLE);
                                 notifAdapter.setOrders(orders);
 
-                                int activeCount = 0;
-                                for (OrderSummaryDto o : orders) {
-                                    String s = o.getStatus() != null ? o.getStatus().toUpperCase() : "";
-                                    String fs = o.getFulfilmentStatus() != null ? o.getFulfilmentStatus().toUpperCase() : "";
-                                    String ds = o.getDeliveryStatus() != null ? o.getDeliveryStatus().toUpperCase() : "";
-                                    if (!s.equals("DELIVERED") && !fs.equals("DELIVERED") && !ds.equals("DELIVERED") && !s.equals("CANCELLED")) {
-                                        activeCount++;
-                                    }
-                                }
+                                int count = orders.size();
                                 if (tvSheetActiveCount != null) {
-                                    if (activeCount > 0) {
-                                        tvSheetActiveCount.setText(activeCount + " Active");
+                                    if (count > 0) {
+                                        tvSheetActiveCount.setText(count + " Updates");
                                         tvSheetActiveCount.setVisibility(View.VISIBLE);
                                     } else {
                                         tvSheetActiveCount.setVisibility(View.GONE);
@@ -866,8 +848,8 @@ public class BrowseFragment extends Fragment {
                                 }
 
                                 if (badgeNotificationCount != null) {
-                                    if (activeCount > 0) {
-                                        badgeNotificationCount.setText(String.valueOf(activeCount));
+                                    if (count > 0) {
+                                        badgeNotificationCount.setText(String.valueOf(count));
                                         badgeNotificationCount.setVisibility(View.VISIBLE);
                                     } else {
                                         badgeNotificationCount.setVisibility(View.GONE);
