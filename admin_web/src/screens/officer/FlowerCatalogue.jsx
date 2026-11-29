@@ -83,9 +83,9 @@ const INITIAL_FLOWERS = [
     reorderLevel: 60,
     image: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQOL2BukndIVjerxnQBffIvDAzSxiNyW196fPWjdzMYO2uOFHZwbhWy2f1m&s=10',
     colorImages: {
-      Red: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQOL2BukndIVjerxnQBffIvDAzSxiNyW196fPWjdzMYO2uOFHZwbhWy2f1m&s=10',
-      Pink: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTFYzTClxcqq1AGTwQkgvxuHcbsm2uomlC_bwKfvLZIIx5bxPlbQR4Ba5xW&s=10',
-      White: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRLX0whgrBLGqL26TNILAQ3C8MYw6aUN3yXHEg5JKucIfwx6Nys8mg8bcNi&s=10'
+      Red: 'https://images.pexels.com/photos/56866/garden-rose-red-pink-56866.jpeg?auto=compress&cs=tinysrgb&w=400',
+      Pink: 'https://images.pexels.com/photos/11864710/pexels-photo-11864710.jpeg?auto=compress&cs=tinysrgb&w=400',
+      White: 'https://images.pexels.com/photos/931177/pexels-photo-931177.jpeg?auto=compress&cs=tinysrgb&w=400'
     },
     description: 'Ruffled petal highland carnations from Hakgala. Very resilient cut flower.'
   },
@@ -310,20 +310,10 @@ const FLOWER_COLOR_HEX = {
   Crimson: '#BE123C'
 };
 
-// ─── Single Flower Card with Interactive Color Selector ───────────────────────
+// ─── Single Flower Card (One Representative Image per Variety) ───────────────
 function FlowerCard({ flower, onEdit, onDelete }) {
-  const [activeColor, setActiveColor] = useState(flower.color || 'Default');
   const isLow = flower.stock <= flower.reorderLevel;
-
-  // Determine which image to show based on selected color
-  const displayedImage =
-    (flower.colorImages && flower.colorImages[activeColor]) ||
-    flower.image ||
-    '/rose.jpg';
-
-  const availableColors = flower.colorImages
-    ? Object.keys(flower.colorImages)
-    : [flower.color || 'Default'];
+  const displayedImage = flower.image || '/rose.jpg';
 
   return (
     <div
@@ -342,7 +332,7 @@ function FlowerCard({ flower, onEdit, onDelete }) {
       <div style={{ position: 'relative', width: '100%', height: '175px', overflow: 'hidden' }}>
         <img
           src={displayedImage}
-          alt={`${flower.name} (${activeColor})`}
+          alt={flower.name}
           style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'opacity 0.2s ease' }}
           onError={(e) => {
             e.target.src = '/rose.jpg';
@@ -410,38 +400,8 @@ function FlowerCard({ flower, onEdit, onDelete }) {
           </h3>
         </div>
 
-        {/* Color Switcher Bar */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '0.3rem 0 0.75rem 0' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '0.74rem', color: 'var(--pb-text-muted)', fontWeight: 600 }}>Color:</span>
-            {availableColors.map((clr) => {
-              const bg = FLOWER_COLOR_HEX[clr] || '#CBD5E1';
-              const isSelected = activeColor === clr;
-              return (
-                <button
-                  key={clr}
-                  type="button"
-                  title={`${clr} variety - Click to preview`}
-                  onClick={() => setActiveColor(clr)}
-                  style={{
-                    width: isSelected ? '18px' : '15px',
-                    height: isSelected ? '18px' : '15px',
-                    borderRadius: '50%',
-                    background: bg,
-                    border: isSelected ? '2px solid var(--pb-rose)' : '1px solid rgba(0,0,0,0.2)',
-                    cursor: 'pointer',
-                    boxShadow: isSelected ? '0 0 0 2px rgba(225,29,72,0.25)' : 'none',
-                    padding: 0,
-                    transition: 'all 0.15s ease'
-                  }}
-                />
-              );
-            })}
-            <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--pb-plum)', marginLeft: '2px' }}>
-              {activeColor}
-            </span>
-          </div>
-
+        {/* Category Meta Bar */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '0.2rem 0 0.75rem 0' }}>
           <span style={{ fontSize: '0.74rem', color: 'var(--pb-text-muted)' }}>
             Category: <strong style={{ color: 'var(--pb-plum)' }}>{flower.category}</strong>
           </span>
@@ -573,21 +533,26 @@ export default function FlowerCatalogue() {
         if (!isMounted) return;
         if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
           setIsLiveConnected(true);
+          const isRealUrl = (url) => url && (url.startsWith('http://') || url.startsWith('https://'));
+
           const dbMapped = res.data.map((dbF, idx) => {
             const fallback = INITIAL_FLOWERS.find(
-              (p) => p.name.toLowerCase() === dbF.name.toLowerCase() || p.category.toLowerCase() === (dbF.category || '').toLowerCase()
+              (p) => p.name.toLowerCase() === dbF.name.toLowerCase()
             );
+            const mainImage = isRealUrl(dbF.image_url)
+              ? dbF.image_url
+              : fallback?.image || '/rose.jpg';
+
             return {
               id: `F${String(dbF.flower_id || idx + 1).padStart(3, '0')}`,
               flower_id: dbF.flower_id,
               name: dbF.name,
               category: dbF.category || 'Rose',
               unitPrice: parseFloat(dbF.unit_price) || 300,
-              color: dbF.color || fallback?.color || 'Multicolor',
-              colorImages: fallback?.colorImages || (dbF.color ? { [dbF.color]: dbF.image_url } : null),
+              color: dbF.color || fallback?.color || 'Assorted',
               stock: dbF.inventory?.stock_quantity ?? fallback?.stock ?? 100,
               reorderLevel: dbF.inventory?.reorder_level ?? fallback?.reorderLevel ?? 50,
-              image: dbF.image_url || fallback?.image || '/rose.jpg',
+              image: mainImage,
               description: dbF.description || fallback?.description || 'Fresh highland cut flower.'
             };
           });
@@ -1221,20 +1186,6 @@ export default function FlowerCatalogue() {
                   />
                 </div>
               )}
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                  Petal Color *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Deep Red, Pure White, Pastel Pink"
-                  value={formData.color}
-                  onChange={(e) => setFormData({ ...formData, color: e.target.value })}
-                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                />
-              </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>

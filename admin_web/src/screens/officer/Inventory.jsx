@@ -295,7 +295,6 @@ const INITIAL_INVENTORY = [
 
 export default function Inventory() {
   const [items, setItems] = useState(INITIAL_INVENTORY);
-  const [selectedColors, setSelectedColors] = useState({});
   const [isLiveConnected, setIsLiveConnected] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'IN_STOCK' | 'LOW_STOCK'
@@ -722,8 +721,7 @@ export default function Inventory() {
           <tbody>
             {filteredItems.map((item) => {
               const isLow = item.stock <= item.reorderLevel;
-              const activeColor = selectedColors[item.id] || item.color || 'Default';
-              const displayImg = (item.colorImages && item.colorImages[activeColor]) || item.image;
+              const displayImg = item.image;
 
               return (
                 <tr
@@ -734,12 +732,12 @@ export default function Inventory() {
                     transition: 'background 0.15s ease'
                   }}
                 >
-                  {/* Flower Name with round thumbnail & Interactive Color Dots */}
+                  {/* Flower Name with round thumbnail */}
                   <td style={{ padding: '0.75rem 1rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                       <img
                         src={displayImg}
-                        alt={`${item.name} (${activeColor})`}
+                        alt={item.name}
                         style={{ width: '42px', height: '42px', borderRadius: '8px', objectFit: 'cover', border: '1px solid var(--pb-border)', transition: 'opacity 0.2s ease' }}
                         onError={(e) => { e.target.src = 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRb_tvdU2RR7rFV9ocrmcpiq_vWvZi4YghL6L5H_Tw6p39WwvwkUaxhyow&s=10'; }}
                       />
@@ -747,37 +745,6 @@ export default function Inventory() {
                         <div style={{ fontWeight: 800, color: 'var(--pb-plum)' }}>{item.name}</div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px' }}>
                           <span style={{ fontSize: '0.72rem', color: 'var(--pb-text-muted)' }}>Code: {item.code}</span>
-                          {item.colorImages ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: '4px' }}>
-                              {Object.keys(item.colorImages).map((clr) => (
-                                <button
-                                  key={clr}
-                                  type="button"
-                                  title={`Switch to ${clr}`}
-                                  onClick={() => setSelectedColors((prev) => ({ ...prev, [item.id]: clr }))}
-                                  style={{
-                                    width: '13px',
-                                    height: '13px',
-                                    borderRadius: '50%',
-                                    backgroundColor: FLOWER_COLOR_HEX[clr] || '#ccc',
-                                    border: activeColor === clr ? '2px solid var(--pb-plum)' : '1px solid rgba(0,0,0,0.25)',
-                                    cursor: 'pointer',
-                                    padding: 0,
-                                    boxShadow: activeColor === clr ? '0 0 0 1.5px var(--pb-rose)' : 'none',
-                                    transition: 'transform 0.15s ease'
-                                  }}
-                                />
-                              ))}
-                              <span style={{ fontSize: '0.68rem', color: 'var(--pb-rose)', fontWeight: 700 }}>
-                                {activeColor}
-                              </span>
-                            </div>
-                          ) : (
-                            <span style={{ fontSize: '0.7rem', color: 'var(--pb-text-muted)', display: 'inline-flex', alignItems: 'center', gap: '3px', marginLeft: '4px' }}>
-                              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: FLOWER_COLOR_HEX[item.color] || '#ccc', display: 'inline-block' }} />
-                              {item.color}
-                            </span>
-                          )}
                         </div>
                       </div>
                     </div>
