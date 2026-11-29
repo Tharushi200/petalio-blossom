@@ -308,6 +308,7 @@ function isStatusRejected(val) {
   return s === 'REJECTED' || s === 'DECLINED' || s === 'BLOCKED';
 }
 
+
 function createSmtpTransporter() {
   const smtpUser = (process.env.SMTP_USER || '').trim();
   // Strip spaces so 16-char Google App Passwords pasted with spaces work seamlessly
@@ -949,6 +950,7 @@ app.post('/api/auth/register-supplier', handleRegisterSupplier);
 // Forgot Password (Generate 32-byte token, 15m expiry, send Nodemailer reset email or console fallback)
 app.post('/api/auth/forgot-password', async (req, res) => {
   const inputEmail = String(req.body?.email || '').trim().toLowerCase();
+
 
   if (!inputEmail || !isValidEmail(inputEmail)) {
     return res.status(400).json({
