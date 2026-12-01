@@ -43,6 +43,7 @@ public class ApiClient {
 
     // USB reverse port (127.0.0.1) + Windows Mobile Hotspot (192.168.137.1) + known Wi-Fi/Hotspot hosts
     public static final String DEFAULT_SERVER_IP = "127.0.0.1";
+    public static final String CURRENT_WIFI_IP = "192.168.57.96";
     public static final String HOTSPOT_SERVER_IP = "192.168.137.1";
     public static final String PHONE_HOTSPOT_KNOWN_IP = "192.168.72.181";
     public static final String CAMPUS_WIFI_IP = "192.168.57.13";
@@ -151,6 +152,7 @@ public class ApiClient {
             candidates.add(EMULATOR_BASE_URL);
         }
         candidates.add(normalizeBaseUrl(DEFAULT_SERVER_IP));
+        candidates.add(normalizeBaseUrl(CURRENT_WIFI_IP));
         candidates.add(normalizeBaseUrl(PHONE_HOTSPOT_KNOWN_IP));
         candidates.add(normalizeBaseUrl(HOTSPOT_SERVER_IP));
         candidates.add(normalizeBaseUrl(CAMPUS_WIFI_IP));

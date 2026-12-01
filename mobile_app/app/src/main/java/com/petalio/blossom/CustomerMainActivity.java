@@ -5,7 +5,9 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -31,6 +33,7 @@ public class CustomerMainActivity extends AppCompatActivity {
     private TextView badgeNavCart;
     private android.widget.ImageView ivNavBrowse, ivNavCart, ivNavOrders, ivNavProfile;
     private int currentTabIndex = -1;
+    private long lastBackPressTime = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -40,6 +43,7 @@ public class CustomerMainActivity extends AppCompatActivity {
 
         initViews();
         setupNavigation();
+        setupBackNavigation();
 
         int targetTab = getIntent().getIntExtra("TARGET_TAB", getIntent().getIntExtra("target_tab", 0));
         if (savedInstanceState != null && !getIntent().hasExtra("TARGET_TAB") && !getIntent().hasExtra("target_tab")) {
@@ -149,6 +153,25 @@ public class CustomerMainActivity extends AppCompatActivity {
         navTabCart.setOnClickListener(v -> switchTab(1));
         navTabOrders.setOnClickListener(v -> switchTab(2));
         navTabProfile.setOnClickListener(v -> switchTab(3));
+    }
+
+    private void setupBackNavigation() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (currentTabIndex != 0) {
+                    switchTab(0);
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                if (now - lastBackPressTime < 2000) {
+                    finish();
+                } else {
+                    lastBackPressTime = now;
+                    Toast.makeText(CustomerMainActivity.this, "Press back again to exit", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 
     public void switchTab(int index) {

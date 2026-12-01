@@ -3,7 +3,9 @@ package com.petalio.blossom;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.MenuItem;
+import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
@@ -24,6 +26,7 @@ public class SupplierMainActivity extends AppCompatActivity {
     private BottomNavigationView supplierBottomNav;
     private int currentTabIndex = -1;
     private int pendingOrdersFilter = SupplierOrdersFragment.FILTER_NEW_REQUESTS;
+    private long lastBackPressTime = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -36,6 +39,7 @@ public class SupplierMainActivity extends AppCompatActivity {
 
         initViews();
         setupNavigation();
+        setupBackNavigation();
 
         int targetTab = getIntent().getIntExtra("target_tab", getIntent().getIntExtra("TARGET_TAB", 0));
         if (getIntent().hasExtra("ORDER_FILTER")) {
@@ -99,6 +103,25 @@ public class SupplierMainActivity extends AppCompatActivity {
                 }
             });
         }
+    }
+
+    private void setupBackNavigation() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (currentTabIndex != 0) {
+                    switchTab(0);
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                if (now - lastBackPressTime < 2000) {
+                    finish();
+                } else {
+                    lastBackPressTime = now;
+                    Toast.makeText(SupplierMainActivity.this, "Press back again to exit", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 
     private void loadFragment(Fragment fragment, int tabIndex) {

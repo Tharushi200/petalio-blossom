@@ -155,6 +155,11 @@ public class OrdersAdapter extends RecyclerView.Adapter<OrdersAdapter.OrderViewH
                 layoutStepperContainer.setVisibility(View.GONE);
                 layoutRatingLocked.setVisibility(View.GONE);
                 layoutDeliveredActions.setVisibility(View.VISIBLE);
+            } else if (isCancelled) {
+                tvOrderDeliveryDate.setText("Cancelled on " + formatHistoryDate(order.getOrderDate()));
+                layoutStepperContainer.setVisibility(View.GONE);
+                layoutRatingLocked.setVisibility(View.GONE);
+                layoutDeliveredActions.setVisibility(View.GONE);
             } else {
                 String dateStr = formatDeliveryDate(order.getDeliveryDate(), order.getOrderDate());
                 tvOrderDeliveryDate.setText("Expected delivery " + dateStr + " • Tap to track live");

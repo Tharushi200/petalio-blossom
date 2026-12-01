@@ -71,6 +71,12 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
         tvClientDestination = findViewById(R.id.tvClientDestination);
         btnReject = findViewById(R.id.btnRejectOrder);
         btnAccept = findViewById(R.id.btnAcceptOrder);
+        if (btnReject != null) {
+            btnReject.setVisibility(View.GONE);
+        }
+        if (btnAccept != null) {
+            btnAccept.setText("Prepare & Fulfil Harvest");
+        }
     }
 
     private void readIntentExtras() {
@@ -206,7 +212,9 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
                                 deliveryDate = order.order_date;
                             }
 
-                            if (!isBlank(order.status)) {
+                            if (!isBlank(order.fulfilment_status)) {
+                                orderStatus = order.fulfilment_status;
+                            } else if (!isBlank(order.status)) {
                                 orderStatus = order.status;
                             }
 

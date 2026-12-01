@@ -131,11 +131,11 @@ export const api = {
     return await res.json();
   },
 
-  updateOrderStatus: async (orderId, status) => {
+  updateOrderStatus: async (orderId, status, extra = {}) => {
     const res = await fetch(`${API_BASE}/orders/${orderId}/status`, {
       method: 'PATCH',
       headers: getAuthHeaders(),
-      body: JSON.stringify({ status })
+      body: JSON.stringify({ status, ...extra })
     });
     return await res.json();
   },
@@ -162,11 +162,11 @@ export const api = {
     return await res.json();
   },
 
-  updateDeliveryStatus: async (deliveryId, status) => {
+  updateDeliveryStatus: async (deliveryId, status, extra = {}) => {
     const res = await fetch(`${API_BASE}/deliveries/${deliveryId}/status`, {
       method: 'PATCH',
       headers: getAuthHeaders(),
-      body: JSON.stringify({ status })
+      body: JSON.stringify({ status, ...extra })
     });
     return await res.json();
   },

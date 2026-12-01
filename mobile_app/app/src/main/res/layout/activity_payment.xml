@@ -140,6 +140,121 @@
                 </androidx.constraintlayout.widget.ConstraintLayout>
             </androidx.cardview.widget.CardView>
 
+            <!-- Delivery Details Card -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/cardDeliveryDetails"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                app:cardBackgroundColor="@color/card_surface"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="2dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_card_container"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Delivery Details"
+                        android:textColor="@color/text_primary"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Delivery Address"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <EditText
+                        android:id="@+id/etDeliveryAddress"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/bg_input_rounded"
+                        android:hint="e.g. 42 Flower Rd, Colombo 07"
+                        android:inputType="textPostalAddress|textCapWords"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_hint"
+                        android:textSize="14sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="City"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="12sp" />
+
+                            <EditText
+                                android:id="@+id/etDeliveryCity"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:layout_marginTop="4dp"
+                                android:background="@drawable/bg_input_rounded"
+                                android:hint="e.g. Colombo"
+                                android:inputType="textCapWords"
+                                android:paddingStart="14dp"
+                                android:paddingEnd="14dp"
+                                android:textColor="@color/text_primary"
+                                android:textColorHint="@color/text_hint"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Contact Phone"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="12sp" />
+
+                            <EditText
+                                android:id="@+id/etDeliveryPhone"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:layout_marginTop="4dp"
+                                android:background="@drawable/bg_input_rounded"
+                                android:hint="e.g. 077 123 4567"
+                                android:inputType="phone"
+                                android:paddingStart="14dp"
+                                android:paddingEnd="14dp"
+                                android:textColor="@color/text_primary"
+                                android:textColorHint="@color/text_hint"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
             <!-- Card Input Form Card -->
             <androidx.cardview.widget.CardView
                 android:id="@+id/cardCardDetails"
@@ -247,7 +362,7 @@
                                 android:layout_marginTop="4dp"
                                 android:background="@drawable/bg_input_rounded"
                                 android:hint="MM/YY"
-                                android:inputType="datetime"
+                                android:inputType="text"
                                 android:maxLength="5"
                                 android:paddingStart="14dp"
                                 android:paddingEnd="14dp"
@@ -290,9 +405,9 @@
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
 
-            <!-- Bank Transfer Details Container (Initially Hidden) -->
+            <!-- Cash on Delivery Details Container (Initially Hidden) -->
             <androidx.cardview.widget.CardView
-                android:id="@+id/cardBankTransferDetails"
+                android:id="@+id/cardCodDetails"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
@@ -318,7 +433,7 @@
                             app:layout_constraintStart_toStartOf="parent"
                             app:layout_constraintTop_toTopOf="parent"
                             app:layout_constraintBottom_toBottomOf="parent"
-                            android:text="Direct Bank Transfer"
+                            android:text="Cash on Delivery"
                             android:textColor="@color/text_primary"
                             android:textSize="16sp"
                             android:textStyle="bold" />
@@ -334,182 +449,38 @@
                             android:paddingTop="3dp"
                             android:paddingEnd="8dp"
                             android:paddingBottom="3dp"
-                            android:text="CDM / ONLINE"
+                            android:text="PAY ON ARRIVAL"
                             android:textColor="@color/text_white"
                             android:textSize="10sp"
                             android:textStyle="bold" />
                     </androidx.constraintlayout.widget.ConstraintLayout>
 
                     <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Transfer via online banking or deposit at any CDM machine:"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
-                    <!-- Bank Account Info Box -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:background="@drawable/bg_qa_strip"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-
-                        <!-- Bank & Branch -->
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Commercial Bank of Ceylon PLC"
-                            android:textColor="@color/text_primary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="Galle Fort / Weligama Branch"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:layout_marginTop="8dp"
-                            android:layout_marginBottom="8dp"
-                            android:background="@color/divider_color" />
-
-                        <!-- Account Name -->
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Account Name"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="11sp" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Petalio Blossom (Pvt) Ltd"
-                            android:textColor="@color/text_primary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:layout_marginTop="8dp"
-                            android:layout_marginBottom="8dp"
-                            android:background="@color/divider_color" />
-
-                        <!-- Account Number + 1-Tap Copy -->
-                        <androidx.constraintlayout.widget.ConstraintLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content">
-
-                            <LinearLayout
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                app:layout_constraintStart_toStartOf="parent"
-                                app:layout_constraintTop_toTopOf="parent"
-                                app:layout_constraintBottom_toBottomOf="parent"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Account Number"
-                                    android:textColor="@color/text_secondary"
-                                    android:textSize="11sp" />
-
-                                <TextView
-                                    android:id="@+id/tvBankAccNumber"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:letterSpacing="0.06"
-                                    android:text="8014 9284 10"
-                                    android:textColor="@color/primary_brand"
-                                    android:textSize="17sp"
-                                    android:textStyle="bold" />
-                            </LinearLayout>
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnCopyAccountNo"
-                                style="@style/Widget.MaterialComponents.Button.TextButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="36dp"
-                                app:layout_constraintEnd_toEndOf="parent"
-                                app:layout_constraintTop_toTopOf="parent"
-                                app:layout_constraintBottom_toBottomOf="parent"
-                                android:backgroundTint="@color/blush_tint_pill"
-                                android:minWidth="0dp"
-                                android:paddingStart="12dp"
-                                android:paddingEnd="12dp"
-                                android:text="Copy"
-                                android:textAllCaps="false"
-                                android:textColor="@color/primary_brand"
-                                android:textSize="12sp"
-                                android:textStyle="bold"
-                                app:cornerRadius="8dp"
-                                app:icon="@drawable/ic_copy"
-                                app:iconPadding="4dp"
-                                app:iconSize="14dp"
-                                app:iconTint="@color/primary_brand" />
-                        </androidx.constraintlayout.widget.ConstraintLayout>
-                    </LinearLayout>
-
-                    <!-- Transfer Remark Dynamic Note -->
-                    <TextView
-                        android:id="@+id/tvTransferRemarkNote"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="Include Order ID (e.g. PB-XXXX) in transfer remarks"
-                        android:textColor="@color/primary_brand"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <!-- Reference Input Field -->
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:text="Bank Transfer Reference / Slip No."
+                        android:background="@drawable/bg_qa_strip"
+                        android:padding="14dp"
+                        android:text="Pay in cash directly to our delivery rider when your fresh blooms arrive at your doorstep. Please keep the exact amount ready."
                         android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
-                    <EditText
-                        android:id="@+id/etBankReference"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_marginTop="4dp"
-                        android:background="@drawable/bg_input_rounded"
-                        android:hint="Enter reference number, e.g. TXN98421"
-                        android:inputType="textCapCharacters"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
-                        android:textColor="@color/text_primary"
-                        android:textColorHint="@color/text_hint"
-                        android:textSize="14sp" />
-
+                        android:textSize="13sp" />
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
 
-            <!-- Bank Transfer Option -->
+            <!-- Cash on Delivery Toggle Option (Removed) -->
             <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnBankTransferOption"
+                android:id="@+id/btnCodOption"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:layout_marginTop="16dp"
                 android:background="@drawable/bg_outline_pink_button"
                 android:stateListAnimator="@null"
-                android:text="Use bank transfer instead"
+                android:text="Use Cash on Delivery instead"
                 android:textAllCaps="false"
                 android:textColor="@color/primary_brand"
                 android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                android:visibility="gone" />
 
         </LinearLayout>
     </ScrollView>

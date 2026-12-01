@@ -531,11 +531,14 @@ export default function FlowerCatalogue() {
     api.getFlowers()
       .then((res) => {
         if (!isMounted) return;
-        if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
+        const liveFlowers = Array.isArray(res?.flowers)
+          ? res.flowers
+          : (Array.isArray(res?.data) ? res.data : []);
+        if (res && res.success && liveFlowers.length > 0) {
           setIsLiveConnected(true);
           const isRealUrl = (url) => url && (url.startsWith('http://') || url.startsWith('https://'));
 
-          const dbMapped = res.data.map((dbF, idx) => {
+          const dbMapped = liveFlowers.map((dbF, idx) => {
             const fallback = INITIAL_FLOWERS.find(
               (p) => p.name.toLowerCase() === dbF.name.toLowerCase()
             );
@@ -550,8 +553,8 @@ export default function FlowerCatalogue() {
               category: dbF.category || 'Rose',
               unitPrice: parseFloat(dbF.unit_price) || 300,
               color: dbF.color || fallback?.color || 'Assorted',
-              stock: dbF.inventory?.stock_quantity ?? fallback?.stock ?? 100,
-              reorderLevel: dbF.inventory?.reorder_level ?? fallback?.reorderLevel ?? 50,
+              stock: dbF.stock_quantity ?? dbF.stock ?? dbF.inventory?.stock_quantity ?? fallback?.stock ?? 100,
+              reorderLevel: dbF.reorder_level ?? dbF.inventory?.reorder_level ?? fallback?.reorderLevel ?? 50,
               image: mainImage,
               description: dbF.description || fallback?.description || 'Fresh highland cut flower.'
             };

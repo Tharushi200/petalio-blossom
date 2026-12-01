@@ -266,13 +266,12 @@
             </androidx.cardview.widget.CardView>
 
             <!-- Button: Rate & Review Order (Links to O5) -->
-            <androidx.appcompat.widget.AppCompatButton
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRateFromTracking"
                 android:layout_width="match_parent"
                 android:layout_height="50dp"
                 android:layout_marginTop="24dp"
-                android:background="@drawable/bg_outline_pink_button"
-                android:drawablePadding="8dp"
+                android:backgroundTint="@color/card_surface"
                 android:gravity="center"
                 android:stateListAnimator="@null"
                 android:text="Rate &amp; Review Delivery"
@@ -280,8 +279,31 @@
                 android:textColor="@color/accent_blossom_pink"
                 android:textSize="14sp"
                 android:textStyle="bold"
-                app:drawableStartCompat="@drawable/ic_star_rate"
-                app:drawableTint="@color/accent_blossom_pink" />
+                app:cornerRadius="12dp"
+                app:icon="@drawable/ic_star_rate"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconTint="@color/accent_blossom_pink"
+                app:strokeColor="@color/accent_blossom_pink"
+                app:strokeWidth="1.5dp" />
+
+            <!-- Button: Cancel / Delete Order (For Active Orders) -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCancelOrderFromTracking"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
+                android:backgroundTint="@color/card_surface"
+                android:gravity="center"
+                android:stateListAnimator="@null"
+                android:text="Cancel / Delete Order"
+                android:textAllCaps="false"
+                android:textColor="@color/error_red"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:cornerRadius="12dp"
+                app:strokeColor="@color/error_red"
+                app:strokeWidth="1.5dp" />
 
         </LinearLayout>
     </ScrollView>

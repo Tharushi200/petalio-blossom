@@ -1721,7 +1721,8 @@ const getSupplierNotificationsFeed = async (rawSupplierId) => {
     ) d ON o.order_id = d.order_id
     LEFT JOIN order_items oi ON o.order_id = oi.order_id
     LEFT JOIN flowers f ON oi.flower_id = f.flower_id
-    WHERE UPPER(COALESCE(o.status, '')) = 'PENDING'
+    WHERE UPPER(COALESCE(o.status, '')) = 'CONFIRMED'
+      AND UPPER(COALESCE(NULLIF(o.fulfilment_status, ''), 'PENDING')) = 'PENDING'
       AND ${ordFilter.clause}
     GROUP BY o.order_id
     ORDER BY o.order_id DESC
@@ -1902,10 +1903,10 @@ app.get([
 
     if (userId && !isNaN(userId) && userId > 0) {
       if (userRole) {
-        queryConds.push('(user_id = ? OR role = ? OR role = "ALL" OR role IS NULL)');
+        queryConds.push('(user_id = ? OR (user_id IS NULL AND (role = ? OR role = "ALL" OR role IS NULL)))');
         queryParams.push(userId, userRole);
       } else {
-        queryConds.push('(user_id = ? OR role = "ALL" OR role IS NULL)');
+        queryConds.push('(user_id = ? OR (user_id IS NULL AND (role = "ALL" OR role IS NULL)))');
         queryParams.push(userId);
       }
     } else if (userRole) {
@@ -1923,6 +1924,9 @@ app.get([
       for (const row of dbRows) {
         const notifId = String(row.id || row.notification_id || `db-${Math.random()}`);
         seenIds.add(notifId);
+        if (row.order_id && String(row.type || '').toUpperCase() === 'ORDER_REQUEST') {
+          seenIds.add(`order-${row.order_id}`);
+        }
         const isRead = row.is_read === 1 || String(row.status || '').toUpperCase() === 'READ';
         notifications.push({
           id: notifId,
@@ -2573,7 +2577,11 @@ app.post('/api/orders', async (req, res) => {
   }
 
   const payMethod = (payment_method && String(payment_method).trim()) ? String(payment_method).trim().toUpperCase() : 'CARD';
-  const payRef = (payment_reference || reference_no || (payMethod === 'CARD' ? `CARD-${Date.now()}` : 'BANK-TRANSFER')).trim();
+  const isCod = payMethod === 'CASH' || payMethod === 'COD';
+  const normalizedPayMethod = isCod ? 'CASH' : payMethod;
+  const orderPayStatus = isCod ? 'UNPAID' : 'PAID';
+  const paymentRecordStatus = isCod ? 'PENDING' : 'SUCCESS';
+  const payRef = (payment_reference || reference_no || (isCod ? `COD-${Date.now()}` : `CARD-${Date.now()}`)).trim();
   const conn = await pool.getConnection();
 
   try {
@@ -2665,8 +2673,8 @@ app.post('/api/orders', async (req, res) => {
     // 1. Create single unified order processed by Business Officer
     const [orderRes] = await conn.query(
       `INSERT INTO orders (order_code, customer_id, officer_id, supplier_id, delivery_address, delivery_city, payment_status, status, fulfilment_status)
-       VALUES (?, ?, ?, ?, ?, ?, 'PAID', 'PENDING', 'Pending')`,
-      [orderCode, custId, officerId, singleSupplierId, address, city]
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', 'Pending')`,
+      [orderCode, custId, officerId, singleSupplierId, address, city, orderPayStatus]
     );
     const orderId = orderRes.insertId;
 
@@ -2699,22 +2707,22 @@ app.post('/api/orders', async (req, res) => {
     const invoiceNum = `INV-${orderId}-${Date.now().toString().slice(-4)}`;
     const [invRes] = await conn.query(
       `INSERT INTO invoices (invoice_number, order_id, customer_name, total_amount, tax_amount, date, status)
-       VALUES (?, ?, ?, ?, 0.00, CURDATE(), 'PAID')`,
-      [invoiceNum, orderId, customerName, finalTotal]
+       VALUES (?, ?, ?, ?, 0.00, CURDATE(), ?)`,
+      [invoiceNum, orderId, customerName, finalTotal, orderPayStatus]
     );
 
     // 4. Record payment with payment_reference
     try {
       await conn.query(
         `INSERT INTO payments (invoice_id, amount_paid, payment_method, payment_reference, status)
-         VALUES (?, ?, ?, ?, 'SUCCESS')`,
-        [invRes.insertId, finalTotal, payMethod, payRef]
+         VALUES (?, ?, ?, ?, ?)`,
+        [invRes.insertId, finalTotal, normalizedPayMethod, payRef, paymentRecordStatus]
       );
     } catch (_) {
       await conn.query(
         `INSERT INTO payments (invoice_id, amount_paid, payment_method, status)
-         VALUES (?, ?, ?, 'SUCCESS')`,
-        [invRes.insertId, finalTotal, payMethod]
+         VALUES (?, ?, ?, ?)`,
+        [invRes.insertId, finalTotal, normalizedPayMethod, paymentRecordStatus]
       );
     }
 
@@ -2739,17 +2747,17 @@ app.post('/api/orders', async (req, res) => {
     const deliveryCode = `DEL-${orderId}-${Math.floor(100 + Math.random() * 900)}`;
     const delQuery = targetDeliveryDateParam
       ? `INSERT INTO deliveries (delivery_code, order_id, business_officer_id, vehicle_number, driver_name, driver_phone, destination_address, delivery_date, status)
-         VALUES (?, ?, ?, 'WP CAD-4521', 'Sunil Shantha', '+94 77 123 4567', ?, ?, 'SCHEDULED')`
+         VALUES (?, ?, ?, NULL, NULL, NULL, ?, ?, 'SCHEDULED')`
       : `INSERT INTO deliveries (delivery_code, order_id, business_officer_id, vehicle_number, driver_name, driver_phone, destination_address, delivery_date, status)
-         VALUES (?, ?, ?, 'WP CAD-4521', 'Sunil Shantha', '+94 77 123 4567', ?, DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'SCHEDULED')`;
+         VALUES (?, ?, ?, NULL, NULL, NULL, ?, DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'SCHEDULED')`;
     const delParams = targetDeliveryDateParam
       ? [deliveryCode, orderId, officerId, address, targetDeliveryDateParam]
       : [deliveryCode, orderId, officerId, address];
     await conn.query(delQuery, delParams);
 
-    // 6. Notify Business Officer & all involved Suppliers
+    // 6. Notify Business Officer only — Suppliers get notified when Officer confirms
     const supplierCount = supplierIdSet.size;
-    const boMsg = `New paid order #${orderCode} (Rs. ${finalTotal.toFixed(2)}) from ${customerName || 'Customer'} involving ${supplierCount} supplier${supplierCount === 1 ? '' : 's'}. Ready to process.`;
+    const boMsg = `New paid order #${orderCode} (Rs. ${finalTotal.toFixed(2)}) from ${customerName || 'Customer'} involving ${supplierCount} supplier${supplierCount === 1 ? '' : 's'}. Please review and confirm to dispatch to suppliers.`;
     try {
       await conn.query(
         `INSERT INTO notifications (order_id, user_id, role, title, message, type, status, is_read)
@@ -2765,25 +2773,8 @@ app.post('/api/orders', async (req, res) => {
       } catch (__) { }
     }
 
-    for (const sid of supplierIdSet) {
-      const supItems = verifiedItems.filter(v => v.supplier_id === sid);
-      const supDesc = supItems.map(v => `${v.qty}x ${v.name}`).join(', ');
-      const supMsg = `New customer order #${orderCode} includes your flowers: ${supDesc}.`;
-      try {
-        await conn.query(
-          `INSERT INTO notifications (order_id, user_id, role, title, message, type, status, is_read)
-           VALUES (?, ?, 'SUPPLIER', 'New Order Items', ?, 'ORDER', 'UNREAD', 0)`,
-          [orderId, sid, supMsg]
-        );
-      } catch (_) {
-        try {
-          await conn.query(
-            `INSERT INTO notifications (order_id, user_id, message, status) VALUES (?, ?, ?, 'UNREAD')`,
-            [orderId, sid, supMsg]
-          );
-        } catch (__) { }
-      }
-    }
+    // NOTE: Supplier notifications are sent only when Business Officer confirms the order
+    // (via PATCH /api/orders/:id/status with status=CONFIRMED in admin backend)
 
     await conn.commit();
     return res.status(201).json({
@@ -2832,7 +2823,13 @@ app.get(['/api/orders/customer/:customerId', '/api/customers/:customerId/orders'
         o.payment_status,
         COALESCE(p.payment_method, 'CARD') AS payment_method,
         COALESCE(p.payment_reference, '') AS payment_reference,
-        COALESCE(o.fulfilment_status, o.status) AS fulfilment_status,
+        CASE
+          WHEN UPPER(COALESCE(o.status, '')) = 'DELIVERED' OR UPPER(COALESCE(d.status, '')) = 'DELIVERED' THEN 'Delivered'
+          WHEN UPPER(COALESCE(o.status, '')) = 'CANCELLED' THEN 'Cancelled'
+          WHEN UPPER(COALESCE(o.status, '')) = 'SHIPPED' OR UPPER(COALESCE(d.status, '')) = 'IN_TRANSIT' THEN 'Dispatched'
+          WHEN UPPER(COALESCE(o.status, '')) = 'PENDING' THEN 'Pending'
+          ELSE COALESCE(NULLIF(o.fulfilment_status, ''), 'Preparing')
+        END AS fulfilment_status,
         o.status,
         COALESCE(i.total_amount, 0) AS total_amount,
         GROUP_CONCAT(DISTINCT CONCAT(oi.quantity, 'x ', f.name) SEPARATOR ', ') AS items_summary,
@@ -2952,6 +2949,21 @@ app.get('/api/orders/:orderId', async (req, res) => {
 
     const activePayment = payment[0] || null;
     const activeDelivery = deliveries[0] || null;
+
+    // Normalize fulfilment_status from authoritative order + delivery status
+    const rawOrdSt = String(order.status || '').toUpperCase();
+    const rawDelSt = String(activeDelivery ? (activeDelivery.status || '') : '').toUpperCase();
+    if (rawOrdSt === 'DELIVERED' || rawDelSt === 'DELIVERED') {
+      order.fulfilment_status = 'Delivered';
+    } else if (rawOrdSt === 'CANCELLED') {
+      order.fulfilment_status = 'Cancelled';
+    } else if (rawOrdSt === 'SHIPPED' || rawDelSt === 'IN_TRANSIT') {
+      order.fulfilment_status = 'Dispatched';
+    } else if (rawOrdSt === 'PENDING') {
+      order.fulfilment_status = 'Pending';
+    } else if (!order.fulfilment_status || !String(order.fulfilment_status).trim()) {
+      order.fulfilment_status = rawOrdSt === 'CONFIRMED' ? 'Pending' : 'Preparing';
+    }
 
     // Resolve supplier estate dynamically from MySQL suppliers/supplier_flowers
     let supplierInfo = null;
@@ -3075,7 +3087,8 @@ app.post('/api/supplier/stock-update', async (req, res) => {
 app.get(['/api/suppliers/orders', '/api/supplier/orders'], async (req, res) => {
   try {
     const rawSup = req.query.supplier_id || req.query.user_id || req.query.supplierId;
-    let whereSql = '';
+    let whereSql = "WHERE UPPER(COALESCE(o.status,'')) != 'PENDING'";
+    let itemJoinFilter = '';
     let queryParams = [];
     if (rawSup !== undefined && String(rawSup).trim() !== '') {
       const sid = await resolveSupplierIdFlexible(rawSup);
@@ -3083,8 +3096,10 @@ app.get(['/api/suppliers/orders', '/api/supplier/orders'], async (req, res) => {
         return res.json({ success: true, count: 0, orders: [], requests: [] });
       }
       const ordFilter = buildSupplierOrderPredicate('o', sid);
-      whereSql = `WHERE ${ordFilter.clause}`;
-      queryParams = ordFilter.params;
+      const itemPred = buildSupplierFlowerPredicate('f', sid);
+      itemJoinFilter = `AND ${itemPred.clause}`;
+      whereSql = `WHERE UPPER(COALESCE(o.status,'')) != 'PENDING' AND ${ordFilter.clause}`;
+      queryParams = [...itemPred.params, ...ordFilter.params];
     }
 
     const query = `
@@ -3117,14 +3132,14 @@ app.get(['/api/suppliers/orders', '/api/supplier/orders'], async (req, res) => {
           WHEN UPPER(COALESCE(o.status, '')) = 'SHIPPED' THEN 'Dispatched'
           ELSE COALESCE(NULLIF(o.fulfilment_status, ''),
             CASE 
-              WHEN UPPER(COALESCE(o.status, '')) = 'CONFIRMED' THEN 'Preparing'
+              WHEN UPPER(COALESCE(o.status, '')) = 'CONFIRMED' THEN 'Pending'
               ELSE 'Preparing'
             END
           )
         END AS fulfilment_status,
         COALESCE(d.delivery_date, o.order_date) AS created_at,
-        COALESCE(SUM(oi.quantity), 0) AS total_quantity,
-        COALESCE(MAX(inv.total_amount), SUM(oi.quantity * oi.price), 0) AS total_amount,
+        COALESCE(SUM(CASE WHEN f.flower_id IS NOT NULL THEN oi.quantity ELSE 0 END), 0) AS total_quantity,
+        ROUND(COALESCE(SUM(CASE WHEN f.flower_id IS NOT NULL THEN oi.quantity * oi.price ELSE 0 END), 0) * 0.85, 2) AS total_amount,
         COALESCE(GROUP_CONCAT(CONCAT(oi.quantity, 'x ', f.name) ORDER BY oi.order_item_id ASC SEPARATOR ', '), '') AS flower_summary
       FROM orders o
       LEFT JOIN users u ON o.customer_id = u.user_id
@@ -3140,7 +3155,7 @@ app.get(['/api/suppliers/orders', '/api/supplier/orders'], async (req, res) => {
         GROUP BY order_id
       ) d ON o.order_id = d.order_id
       LEFT JOIN order_items oi ON o.order_id = oi.order_id
-      LEFT JOIN flowers f ON oi.flower_id = f.flower_id
+      LEFT JOIN flowers f ON oi.flower_id = f.flower_id ${itemJoinFilter}
       ${whereSql}
       GROUP BY o.order_id
       ORDER BY o.order_id DESC
@@ -3178,7 +3193,7 @@ app.put(['/api/orders/:orderId/status', '/api/supplier/orders/:orderId/status'],
     let resolvedStatus = 'CONFIRMED';
     let resolvedFulfilment = fulfilment_status || status || 'Preparing';
 
-    const lower = (status || fulfilment_status || '').toLowerCase();
+    const lower = (fulfilment_status || status || '').toLowerCase();
     if (lower.includes('deliver')) {
       resolvedStatus = 'DELIVERED';
       resolvedFulfilment = 'Delivered';
@@ -3191,6 +3206,9 @@ app.put(['/api/orders/:orderId/status', '/api/supplier/orders/:orderId/status'],
     } else if (lower.includes('accept') || lower.includes('prepar') || lower.includes('confirm')) {
       resolvedStatus = 'CONFIRMED';
       resolvedFulfilment = 'Preparing';
+    } else if (lower.includes('pend')) {
+      resolvedStatus = (status && String(status).toUpperCase() === 'CONFIRMED') ? 'CONFIRMED' : 'PENDING';
+      resolvedFulfilment = 'Pending';
     } else if (lower.includes('cancel') || lower.includes('reject')) {
       resolvedStatus = 'CANCELLED';
       resolvedFulfilment = 'Cancelled';
@@ -3220,15 +3238,30 @@ app.put(['/api/orders/:orderId/status', '/api/supplier/orders/:orderId/status'],
     const { vehicle_number, driver_name, driver_phone } = req.body;
     if (resolvedStatus === 'SHIPPED') {
       try {
-        await conn.query(
-          `UPDATE deliveries
-           SET status = 'IN_TRANSIT',
-               vehicle_number = COALESCE(?, vehicle_number),
-               driver_name = COALESCE(?, driver_name),
-               driver_phone = COALESCE(?, driver_phone)
-           WHERE order_id = ?`,
-          [vehicle_number || null, driver_name || null, driver_phone || null, orderId]
-        );
+        const [delRows] = await conn.query('SELECT delivery_id FROM deliveries WHERE order_id = ? LIMIT 1', [orderId]);
+        if (delRows.length === 0) {
+          const [oInfo] = await conn.query(
+            'SELECT order_code, officer_id, delivery_address, delivery_city FROM orders WHERE order_id = ? LIMIT 1',
+            [orderId]
+          );
+          const info = oInfo[0] || {};
+          const delCode = `DEL-${orderId}-${Math.floor(100 + Math.random() * 900)}`;
+          const destAddr = info.delivery_address || info.delivery_city || 'Colombo';
+          await conn.query(
+            `INSERT INTO deliveries (delivery_code, order_id, business_officer_id, vehicle_number, driver_name, driver_phone, destination_address, delivery_date, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, CURDATE(), 'SCHEDULED')`,
+            [delCode, orderId, info.officer_id || 2, vehicle_number || null, driver_name || null, driver_phone || null, destAddr]
+          );
+        }
+        // Notify Business Officer that supplier dispatched the order and it's ready for rider assignment in Deliveries
+        const code = existingRows[0].order_code || `#PB-${orderId}`;
+        try {
+          await conn.query(
+            `INSERT INTO notifications (order_id, user_id, role, title, message, type, status, is_read)
+             VALUES (?, NULL, 'BUSINESS_OFFICER', 'Order Dispatched by Supplier', ?, 'DELIVERY', 'UNREAD', 0)`,
+            [orderId, `Supplier dispatched order ${code}. Go to Deliveries to assign a rider and dispatch van.`]
+          );
+        } catch (_) { }
       } catch (_) { }
     } else if (resolvedStatus === 'DELIVERED') {
       try {
@@ -3247,6 +3280,43 @@ app.put(['/api/orders/:orderId/status', '/api/supplier/orders/:orderId/status'],
         [custId, orderId, `Order ${resolvedFulfilment}`, `Your floral order ${code} is now ${resolvedFulfilment}.`]
       );
     } catch (_) { }
+
+    // ── When Business Officer CONFIRMs → notify involved Suppliers ──────────────
+    if (resolvedStatus === 'CONFIRMED' && prevStatus === 'PENDING') {
+      try {
+        const code = existingRows[0].order_code || `#PB-${orderId}`;
+        const [itemRows] = await conn.query(
+          `SELECT DISTINCT COALESCE(f.supplier_id, sf.supplier_id, sf.supplier_user_id) AS supplier_id,
+                  GROUP_CONCAT(CONCAT(oi.quantity, 'x ', f.name) ORDER BY oi.order_item_id SEPARATOR ', ') AS items_summary
+           FROM order_items oi
+           JOIN flowers f ON oi.flower_id = f.flower_id
+           LEFT JOIN supplier_flowers sf ON f.flower_id = sf.flower_id
+           WHERE oi.order_id = ?
+           GROUP BY COALESCE(f.supplier_id, sf.supplier_id, sf.supplier_user_id)`,
+          [orderId]
+        );
+        for (const row of itemRows) {
+          const sid = Number(row.supplier_id);
+          if (!sid || sid <= 0) continue;
+          const title = `New request ${code}`;
+          const msg = `Business Officer confirmed order ${code}. Please prepare: ${row.items_summary}.`;
+          try {
+            await conn.query(
+              `INSERT INTO notifications (order_id, user_id, role, title, message, type, status, is_read)
+               VALUES (?, ?, 'SUPPLIER', ?, ?, 'ORDER_REQUEST', 'UNREAD', 0)`,
+              [orderId, sid, title, msg]
+            );
+          } catch (_) {
+            try {
+              await conn.query(
+                `INSERT INTO notifications (order_id, user_id, message, status) VALUES (?, ?, ?, 'UNREAD')`,
+                [orderId, sid, msg]
+              );
+            } catch (__) { }
+          }
+        }
+      } catch (_) { }
+    }
 
     await conn.commit();
     return res.json({
@@ -3406,29 +3476,68 @@ app.post([
     const parsedPrice = parseFloat(supply_price);
     const fallbackPrice = (!isNaN(parsedPrice) && parsedPrice > 0) ? parsedPrice : 280.00;
 
+    const createSupplierFlowerRow = async (templateRow, nameFallback) => {
+      const fName = (templateRow && templateRow.name) ? templateRow.name : nameFallback;
+      const fCat = (templateRow && templateRow.category) ? templateRow.category : fName;
+      const fPrice = (!isNaN(parsedPrice) && parsedPrice > 0)
+        ? parsedPrice
+        : (templateRow && Number(templateRow.unit_price) > 0 ? Number(templateRow.unit_price) : fallbackPrice);
+      const fColor = (templateRow && templateRow.color) ? templateRow.color : 'Multi';
+      const fImage = (templateRow && templateRow.image_url) ? templateRow.image_url : null;
+      const fDesc = (templateRow && templateRow.description) ? templateRow.description : 'Freshly declared estate blossom';
+
+      const [insF] = await pool.query(
+        'INSERT INTO flowers (name, category, unit_price, color, image_url, description, stock_quantity, supplier_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [fName, fCat, fPrice, fColor, fImage, fDesc, parsedCapacity, userId]
+      );
+      await pool.query(
+        'INSERT INTO inventory (flower_id, stock_quantity, reorder_level) VALUES (?, ?, 30)',
+        [insF.insertId, parsedCapacity]
+      );
+      return { id: insF.insertId, name: fName };
+    };
+
     if (!resolvedFlowerId && resolvedName) {
+      const [ownRows] = await pool.query(
+        'SELECT flower_id, name FROM flowers WHERE LOWER(TRIM(name)) = LOWER(?) AND supplier_id = ? LIMIT 1',
+        [resolvedName, userId]
+      );
+      if (ownRows.length > 0) {
+        resolvedFlowerId = ownRows[0].flower_id;
+        resolvedName = ownRows[0].name;
+      } else {
+        const [tmplRows] = await pool.query(
+          'SELECT name, category, unit_price, color, image_url, description FROM flowers WHERE LOWER(TRIM(name)) = LOWER(?) ORDER BY flower_id ASC LIMIT 1',
+          [resolvedName]
+        );
+        const created = await createSupplierFlowerRow(tmplRows[0] || null, resolvedName);
+        resolvedFlowerId = created.id;
+        resolvedName = created.name;
+        isNewFlower = true;
+      }
+    } else if (resolvedFlowerId) {
       const [fRows] = await pool.query(
-        'SELECT flower_id, name FROM flowers WHERE LOWER(TRIM(name)) = LOWER(?) LIMIT 1',
-        [resolvedName]
+        'SELECT flower_id, name, category, unit_price, color, image_url, description, supplier_id FROM flowers WHERE flower_id = ? LIMIT 1',
+        [resolvedFlowerId]
       );
       if (fRows.length > 0) {
-        resolvedFlowerId = fRows[0].flower_id;
-        resolvedName = fRows[0].name;
-      } else {
-        isNewFlower = true;
-        const [insF] = await pool.query(
-          'INSERT INTO flowers (name, category, unit_price, color, description, stock_quantity, supplier_id) VALUES (?, ?, ?, "Multi", ?, ?, ?)',
-          [resolvedName, resolvedName, fallbackPrice, 'Freshly declared estate blossom', parsedCapacity, userId]
-        );
-        resolvedFlowerId = insF.insertId;
-        await pool.query(
-          'INSERT INTO inventory (flower_id, stock_quantity, reorder_level) VALUES (?, ?, 30)',
-          [resolvedFlowerId, parsedCapacity]
-        );
+        if (!resolvedName) resolvedName = fRows[0].name;
+        if (Number(fRows[0].supplier_id) !== Number(userId)) {
+          const [ownRows] = await pool.query(
+            'SELECT flower_id, name FROM flowers WHERE LOWER(TRIM(name)) = LOWER(?) AND supplier_id = ? LIMIT 1',
+            [fRows[0].name, userId]
+          );
+          if (ownRows.length > 0) {
+            resolvedFlowerId = ownRows[0].flower_id;
+            resolvedName = ownRows[0].name;
+          } else {
+            const created = await createSupplierFlowerRow(fRows[0], resolvedName);
+            resolvedFlowerId = created.id;
+            resolvedName = created.name;
+            isNewFlower = true;
+          }
+        }
       }
-    } else if (resolvedFlowerId && !resolvedName) {
-      const [fRows] = await pool.query('SELECT name FROM flowers WHERE flower_id = ? LIMIT 1', [resolvedFlowerId]);
-      if (fRows.length > 0) resolvedName = fRows[0].name;
     }
 
     const [existing] = await pool.query(
@@ -3497,7 +3606,7 @@ app.put(['/api/suppliers/declared-flowers/:id', '/api/suppliers/:userId/declared
   }
 });
 
-// Remove declared variety from supplier_flowers
+// Remove declared variety from supplier_flowers AND the supplier's own flowers row
 app.delete(['/api/suppliers/declared-flowers/:id', '/api/suppliers/:userId/declared-flowers/:id'], async (req, res) => {
   const declId = parseInt(req.params.id, 10);
   if (isNaN(declId) || declId <= 0) {
@@ -3505,12 +3614,27 @@ app.delete(['/api/suppliers/declared-flowers/:id', '/api/suppliers/:userId/decla
   }
   try {
     const userId = req.params.userId ? await resolveSupplierIdFlexible(req.params.userId) : null;
-    const whereClause = userId ? 'WHERE supplier_flower_id = ? AND (supplier_user_id = ? OR supplier_id = ?)' : 'WHERE supplier_flower_id = ?';
-    const params = userId ? [declId, userId, userId] : [declId];
-    const [result] = await pool.query(`DELETE FROM supplier_flowers ${whereClause}`, params);
+
+    // First, get the supplier_flowers row so we know the flower_id
+    const sfWhere = userId
+      ? 'WHERE supplier_flower_id = ? AND (supplier_user_id = ? OR supplier_id = ?)'
+      : 'WHERE supplier_flower_id = ?';
+    const sfParams = userId ? [declId, userId, userId] : [declId];
+    const [sfRows] = await pool.query(`SELECT flower_id FROM supplier_flowers ${sfWhere}`, sfParams);
+
+    // Delete from supplier_flowers
+    const [result] = await pool.query(`DELETE FROM supplier_flowers ${sfWhere}`, sfParams);
     if (result.affectedRows === 0) {
       return res.status(404).json({ success: false, message: 'Declared flower variety not found' });
     }
+
+    // Also delete the flower from flowers table if it belongs to this supplier
+    if (sfRows.length > 0 && sfRows[0].flower_id && userId) {
+      const fid = sfRows[0].flower_id;
+      await pool.query('DELETE FROM inventory WHERE flower_id = ?', [fid]);
+      await pool.query('DELETE FROM flowers WHERE flower_id = ? AND supplier_id = ?', [fid, userId]);
+    }
+
     return res.json({ success: true, message: 'Declared variety removed' });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
@@ -4009,18 +4133,21 @@ const getSupplierDashboardData = async (rawSupplierId) => {
   const ordFilter = buildSupplierOrderPredicate('o', resolvedSupplierId);
   const flFilter = buildSupplierFlowerPredicate('f', resolvedSupplierId);
 
-  // 1. Real New Requests count scoped to this supplier (PENDING only)
+  // 1. Real New Requests count scoped to this supplier (sent by Business Officer, awaiting supplier acceptance)
   const [newReqRows] = await pool.query(
-    `SELECT COUNT(*) AS c FROM orders o WHERE UPPER(COALESCE(o.status, '')) = 'PENDING' AND ${ordFilter.clause}`,
+    `SELECT COUNT(*) AS c FROM orders o
+     WHERE UPPER(COALESCE(o.status, '')) = 'CONFIRMED'
+       AND UPPER(COALESCE(NULLIF(o.fulfilment_status, ''), 'PENDING')) = 'PENDING'
+       AND ${ordFilter.clause}`,
     ordFilter.params
   );
   const newRequestsCount = Number(newReqRows[0]?.c || 0);
 
-  // 2. Real Active Orders count scoped to this supplier
+  // 2. Real Active Orders count scoped to this supplier (accepted & currently in fulfilment)
   const [activeOrdRows] = await pool.query(
     `SELECT COUNT(*) AS c FROM orders o
      WHERE UPPER(COALESCE(o.status, '')) IN ('ACCEPTED', 'CONFIRMED', 'PREPARING', 'READY', 'DISPATCHED', 'SHIPPED', 'IN_PROGRESS', 'IN PROGRESS')
-       AND UPPER(COALESCE(o.fulfilment_status, '')) NOT IN ('DELIVERED', 'CANCELLED')
+       AND UPPER(COALESCE(NULLIF(o.fulfilment_status, ''), 'PENDING')) NOT IN ('PENDING', 'DELIVERED', 'CANCELLED')
        AND ${ordFilter.clause}`,
     ordFilter.params
   );

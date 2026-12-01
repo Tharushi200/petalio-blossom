@@ -150,31 +150,36 @@ export default function Orders() {
         if (!isMounted) return;
         if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
           setIsLiveConnected(true);
-          const dbMapped = res.data.map((dbO) => ({
-            id: `ORD-${8800 + dbO.order_id}`,
-            order_id: dbO.order_id,
-            customer: dbO.customer?.name || 'Hotel Grand Ballroom',
-            clientType: 'Commercial Client',
-            contactPerson: 'Operations Desk',
-            phone: '+94 11 234 5678',
-            destination: 'Colombo Central',
-            orderDate: dbO.order_date ? dbO.order_date.split('T')[0] : '2026-11-04',
-            deliveryDate: dbO.delivery_preference_date || '2026-11-06',
-            status: dbO.status === 'CONFIRMED' ? 'PROCESSING' : dbO.status,
-            paymentStatus: 'PAID',
-            totalAmount: parseFloat(dbO.total_amount) || 85000,
-            items: (dbO.items || []).map((it) => ({
-              name: it.flower?.name || 'Highland Cut Flower',
-              qty: it.quantity,
-              unitPrice: parseFloat(it.price) || 300
-            })),
-            driver: 'Assigned Driver',
-            supplier_shares: dbO.supplier_shares || []
-          }));
+          const dbMapped = res.data.map((dbO) => {
+            const rawSt = String(dbO.status || 'PENDING').toUpperCase();
+            const uiStatus = rawSt === 'CONFIRMED'
+              ? 'PROCESSING'
+              : (rawSt === 'SHIPPED' ? 'IN_TRANSIT' : rawSt);
+            return {
+              id: dbO.order_code || `ORD-${8800 + dbO.order_id}`,
+              order_id: dbO.order_id,
+              customer: dbO.customer?.name || 'Customer',
+              clientType: 'Commercial Client',
+              contactPerson: 'Operations Desk',
+              phone: dbO.customer?.phone || '—',
+              destination: dbO.delivery_address || 'Colombo',
+              orderDate: dbO.order_date ? dbO.order_date.split('T')[0] : '2026-11-04',
+              deliveryDate: dbO.delivery_preference_date || (dbO.order_date ? dbO.order_date.split('T')[0] : '—'),
+              status: uiStatus,
+              paymentStatus: dbO.payment_status || 'PAID',
+              totalAmount: parseFloat(dbO.total_amount) || 0,
+              officer_commission: parseFloat(dbO.officer_commission) || 0,
+              items: (dbO.items || []).map((it) => ({
+                name: it.flower?.name || 'Highland Cut Flower',
+                qty: it.quantity,
+                unitPrice: parseFloat(it.price) || 300
+              })),
+              driver: dbO.driver || 'Unassigned',
+              supplier_shares: dbO.supplier_shares || []
+            };
+          });
 
-          const dbIds = new Set(dbMapped.map((m) => m.id));
-          const remaining = INITIAL_ORDERS.filter((p) => !dbIds.has(p.id));
-          setOrders([...dbMapped, ...remaining]);
+          setOrders(dbMapped);
         }
       })
       .catch(() => {
@@ -185,10 +190,28 @@ export default function Orders() {
   }, []);
 
   // ── KPI Summary Calculations ────────────────────────────────────────────────
+  const nonCancelledOrders = orders.filter((o) => o.status !== 'CANCELLED');
   const totalOrders = orders.length;
   const pendingCount = orders.filter((o) => o.status === 'PENDING').length;
   const inTransitCount = orders.filter((o) => o.status === 'IN_TRANSIT' || o.status === 'PROCESSING').length;
-  const totalRevenue = orders.reduce((acc, o) => acc + o.totalAmount, 0);
+  const totalRevenue = nonCancelledOrders.reduce((acc, o) => acc + (o.totalAmount || 0), 0);
+  const totalOfficerRevenue = nonCancelledOrders.reduce((acc, o) => {
+    const comm = o.officer_commission > 0 ? o.officer_commission : (o.totalAmount || 0) * 0.15;
+    return acc + comm;
+  }, 0);
+  const totalSupplierRevenue = nonCancelledOrders.reduce((acc, o) => {
+    const shares = o.supplier_shares || [];
+    const supSum = shares.length > 0
+      ? shares.reduce((s, sh) => s + (parseFloat(sh.share_amount) || 0), 0)
+      : (o.totalAmount || 0) * 0.85;
+    return acc + supSum;
+  }, 0);
+  const totalSupplierSettled = nonCancelledOrders.reduce((acc, o) => (
+    acc + (o.supplier_shares || [])
+      .filter((sh) => sh.is_paid)
+      .reduce((s, sh) => s + (parseFloat(sh.share_amount) || 0), 0)
+  ), 0);
+  const totalSupplierPending = Math.max(0, totalSupplierRevenue - totalSupplierSettled);
 
   // ── Search & Filter ─────────────────────────────────────────────────────────
   const filteredOrders = useMemo(() => {
@@ -212,17 +235,17 @@ export default function Orders() {
     return list;
   }, [orders, search, statusFilter]);
 
-  // ── Order Action: Confirm Order ─────────────────────────────────────────────
+  // ── Order Action: Send Order to Respective Suppliers ────────────────────────
   const handleConfirmOrder = async (order) => {
     setOrders((prev) =>
       prev.map((o) => (o.id === order.id ? { ...o, status: 'PROCESSING' } : o))
     );
-    showToast(`Order #${order.id} confirmed for packing.`);
+    showToast(`Order #${order.id} sent to respective suppliers.`);
 
     if (order.order_id) {
       try {
         await api.updateOrderStatus(order.order_id, 'CONFIRMED');
-        showToast(`Order #${order.id} status saved to MySQL Database.`);
+        showToast(`Order #${order.id} dispatched to suppliers.`);
       } catch {
         // Silent catch
       }
@@ -233,16 +256,24 @@ export default function Orders() {
   const handleConfirmDispatch = async () => {
     if (!dispatchTarget) return;
 
+    const match = String(driverName || '').match(/^(.+?)\s*\((.+?)\)\s*$/);
+    const cleanDriver = match ? match[1].trim() : (driverName || 'Kamal Bandara');
+    const cleanVehicle = match ? match[2].replace(/^Van\s*#?/i, 'Van #').trim() : 'WP PB-04';
+
     setOrders((prev) =>
       prev.map((o) =>
         o.id === dispatchTarget.id ? { ...o, status: 'IN_TRANSIT', driver: driverName } : o
       )
     );
-    showToast(`Order #${dispatchTarget.id} dispatched with driver ${driverName}.`);
+    showToast(`Order #${dispatchTarget.id} dispatched with ${cleanDriver} (${cleanVehicle}).`);
 
     if (dispatchTarget.order_id) {
       try {
-        await api.updateOrderStatus(dispatchTarget.order_id, 'IN_TRANSIT');
+        await api.updateOrderStatus(dispatchTarget.order_id, 'IN_TRANSIT', {
+          driver_name: cleanDriver,
+          vehicle_number: cleanVehicle,
+          driver_phone: '+94 77 123 4567'
+        });
       } catch {
         // Silent catch
       }
@@ -536,8 +567,78 @@ export default function Orders() {
           </div>
           <div>
             <div style={{ fontSize: '0.75rem', color: 'var(--pb-text-muted)', fontWeight: 600 }}>Total Order Value</div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--pb-plum)' }}>
-              Rs. {(totalRevenue / 1000).toFixed(0)}k
+            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--pb-plum)' }}>
+              Rs. {Math.round(totalRevenue).toLocaleString()}
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            background: 'var(--pb-surface)',
+            padding: '1.1rem 1.25rem',
+            borderRadius: '12px',
+            border: '1.5px solid #DDD6FE',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '1rem'
+          }}
+        >
+          <div
+            style={{
+              width: '44px',
+              height: '44px',
+              borderRadius: '10px',
+              background: '#F3E8FF',
+              color: '#7C3AED',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <DollarSign size={22} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.75rem', color: '#6D28D9', fontWeight: 700 }}>Business Officer Revenue (15%)</div>
+            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#5B21B6' }}>
+              Rs. {Math.round(totalOfficerRevenue).toLocaleString()}
+            </div>
+            <div style={{ fontSize: '0.7rem', color: 'var(--pb-text-muted)' }}>Platform commission earned</div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            background: 'var(--pb-surface)',
+            padding: '1.1rem 1.25rem',
+            borderRadius: '12px',
+            border: '1.5px solid #BBF7D0',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '1rem'
+          }}
+        >
+          <div
+            style={{
+              width: '44px',
+              height: '44px',
+              borderRadius: '10px',
+              background: '#ECFDF5',
+              color: '#047857',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <DollarSign size={22} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.75rem', color: '#047857', fontWeight: 700 }}>Total Supplier Revenue (85%)</div>
+            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#065F46' }}>
+              Rs. {Math.round(totalSupplierRevenue).toLocaleString()}
+            </div>
+            <div style={{ fontSize: '0.7rem', color: 'var(--pb-text-muted)' }}>
+              Paid: Rs. {Math.round(totalSupplierSettled).toLocaleString()} · Due: Rs. {Math.round(totalSupplierPending).toLocaleString()}
             </div>
           </div>
         </div>
@@ -601,7 +702,7 @@ export default function Orders() {
         </div>
 
         <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-          {['ALL', 'PENDING', 'PROCESSING', 'IN_TRANSIT', 'DELIVERED'].map((st) => (
+          {['ALL', 'PENDING', 'PROCESSING', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED'].map((st) => (
             <button
               key={st}
               type="button"
@@ -651,7 +752,8 @@ export default function Orders() {
                 PENDING: { bg: '#FEF3C7', color: '#B45309', label: 'Pending' },
                 PROCESSING: { bg: '#EFF6FF', color: '#1D4ED8', label: 'Processing' },
                 IN_TRANSIT: { bg: '#F3E8FF', color: '#7E22CE', label: 'In Transit' },
-                DELIVERED: { bg: '#DCFCE7', color: '#15803D', label: 'Delivered' }
+                DELIVERED: { bg: '#DCFCE7', color: '#15803D', label: 'Delivered' },
+                CANCELLED: { bg: '#FEE2E2', color: '#B91C1C', label: 'Cancelled' }
               };
               const badge = statusColors[order.status] || statusColors.PENDING;
 
@@ -713,46 +815,42 @@ export default function Orders() {
                           cursor: 'pointer'
                         }}
                       >
-                        ✓ Confirm Order
+                        📤 Send to Suppliers
                       </button>
                     )}
 
                     {order.status === 'PROCESSING' && (
-                      <button
-                        type="button"
-                        onClick={() => setDispatchTarget(order)}
+                      <span
                         style={{
-                          padding: '0.4rem 0.75rem',
+                          display: 'inline-block',
+                          padding: '0.35rem 0.7rem',
                           background: '#EFF6FF',
                           border: '1px solid #BFDBFE',
                           borderRadius: '8px',
-                          fontSize: '0.76rem',
+                          fontSize: '0.74rem',
                           fontWeight: 700,
-                          color: '#1D4ED8',
-                          cursor: 'pointer'
+                          color: '#1D4ED8'
                         }}
                       >
-                        🚚 Dispatch Van
-                      </button>
+                        ⏳ Sent to Suppliers
+                      </span>
                     )}
 
                     {order.status === 'IN_TRANSIT' && (
-                      <button
-                        type="button"
-                        onClick={() => handleMarkDelivered(order)}
+                      <span
                         style={{
-                          padding: '0.4rem 0.75rem',
-                          background: 'var(--pb-blush)',
-                          border: '1px solid var(--pb-border)',
+                          display: 'inline-block',
+                          padding: '0.35rem 0.7rem',
+                          background: '#F3E8FF',
+                          border: '1px solid #DDD6FE',
                           borderRadius: '8px',
-                          fontSize: '0.76rem',
+                          fontSize: '0.74rem',
                           fontWeight: 700,
-                          color: 'var(--pb-plum)',
-                          cursor: 'pointer'
+                          color: '#7E22CE'
                         }}
                       >
-                        ✓ Mark Delivered
-                      </button>
+                        🚚 Handle in Deliveries
+                      </span>
                     )}
 
                     {order.status === 'DELIVERED' && (
@@ -765,11 +863,18 @@ export default function Orders() {
                     {(order.supplier_shares || []).length > 0 &&
                       (order.status === 'DELIVERED' || order.status === 'PROCESSING' || order.status === 'IN_TRANSIT') && (
                       <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.3rem', borderTop: '1px dashed var(--pb-border)', paddingTop: '0.4rem' }}>
-                        <div style={{ fontSize: '0.68rem', color: 'var(--pb-text-muted)', fontWeight: 700, letterSpacing: '0.03em', textTransform: 'uppercase' }}>Supplier Shares</div>
+                        <div style={{ fontSize: '0.68rem', color: 'var(--pb-text-muted)', fontWeight: 700, letterSpacing: '0.03em', textTransform: 'uppercase' }}>
+                          Revenue Split (15% Officer / 85% Suppliers)
+                        </div>
+                        {order.officer_commission > 0 && (
+                          <div style={{ fontSize: '0.73rem', color: '#7C3AED', fontWeight: 700 }}>
+                            💼 Business Officer (15%): Rs. {Math.round(order.officer_commission).toLocaleString()}
+                          </div>
+                        )}
                         {(order.supplier_shares || []).map((share) => (
                           <div key={share.supplier_id} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                             <span style={{ fontSize: '0.74rem', color: 'var(--pb-text-muted)' }}>
-                              🌿 <strong style={{ color: 'var(--pb-plum)' }}>{share.supplier_name}</strong>: Rs. {Math.round(share.share_amount).toLocaleString()}
+                              🌿 <strong style={{ color: 'var(--pb-plum)' }}>{share.supplier_name}</strong>: Rs. {Math.round(share.share_amount).toLocaleString()} (85%)
                             </span>
                             {share.is_paid ? (
                               <span style={{ fontSize: '0.7rem', color: '#15803D', fontWeight: 700, background: '#DCFCE7', padding: '1px 6px', borderRadius: '4px' }}>✓ Settled</span>
@@ -779,7 +884,7 @@ export default function Orders() {
                                 onClick={() => { setPayModal({ order, share }); setPayMethod('BANK_TRANSFER'); setPayNote(''); }}
                                 style={{ padding: '2px 8px', background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '6px', fontSize: '0.71rem', fontWeight: 700, color: '#1D4ED8', cursor: 'pointer' }}
                               >
-                                💳 Pay
+                                💳 Pay 85%
                               </button>
                             )}
                           </div>

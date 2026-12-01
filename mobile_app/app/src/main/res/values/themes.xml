@@ -18,8 +18,8 @@
         <item name="android:windowLightStatusBar">true</item>
 
         <!-- Android 12+ System Splash Screen -->
-        <item name="android:windowSplashScreenBackground" tools:targetApi="s">@color/bg_botanical_light</item>
-        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="s">@drawable/logo_petalio</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="s">@color/splash_logo_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="s">@drawable/splash_logo</item>
 
         <!-- Hardware-Accelerated Smooth Activity Transitions -->
         <item name="android:windowContentTransitions">true</item>

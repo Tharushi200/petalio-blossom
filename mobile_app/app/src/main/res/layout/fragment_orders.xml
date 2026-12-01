@@ -108,7 +108,7 @@
                     android:id="@+id/ivEmptyOrdersIcon"
                     android:layout_width="56dp"
                     android:layout_height="56dp"
-                    android:src="@drawable/ic_flower_petal"
+                    android:src="@drawable/ic_nav_orders_receipt"
                     app:tint="@color/accent_blossom_pink" />
 
                 <TextView

@@ -145,8 +145,8 @@ public class OrdersFragment extends Fragment implements OrdersAdapter.OnOrderAct
                 rvCustomerOrders.setVisibility(View.GONE);
                 layoutEmptyOrders.setVisibility(View.VISIBLE);
                 if (ivEmptyOrdersIcon != null) {
-                    ivEmptyOrdersIcon.setImageResource(R.drawable.ic_crown);
-                    ivEmptyOrdersIcon.setColorFilter(ContextCompat.getColor(requireContext(), R.color.gold_loyalty));
+                    ivEmptyOrdersIcon.setImageResource(R.drawable.ic_nav_orders_receipt);
+                    ivEmptyOrdersIcon.setColorFilter(ContextCompat.getColor(requireContext(), R.color.accent_blossom_pink));
                 }
                 if (tvEmptyOrdersTitle != null) {
                     tvEmptyOrdersTitle.setText("No past orders yet");
@@ -164,7 +164,7 @@ public class OrdersFragment extends Fragment implements OrdersAdapter.OnOrderAct
                 rvCustomerOrders.setVisibility(View.GONE);
                 layoutEmptyOrders.setVisibility(View.VISIBLE);
                 if (ivEmptyOrdersIcon != null) {
-                    ivEmptyOrdersIcon.setImageResource(R.drawable.ic_flower_petal);
+                    ivEmptyOrdersIcon.setImageResource(R.drawable.ic_nav_orders_receipt);
                     ivEmptyOrdersIcon.setColorFilter(ContextCompat.getColor(requireContext(), R.color.accent_blossom_pink));
                 }
                 if (tvEmptyOrdersTitle != null) {

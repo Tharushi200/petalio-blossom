@@ -33,8 +33,6 @@ import com.petalio.blossom.network.ApiService;
 import com.petalio.blossom.network.ChangePasswordRequest;
 import com.petalio.blossom.network.CommonResponse;
 import com.petalio.blossom.network.RedeemPointsResponse;
-import com.petalio.blossom.network.ReminderDto;
-import com.petalio.blossom.network.RemindersResponse;
 import com.petalio.blossom.network.UpdateProfileRequest;
 import com.petalio.blossom.network.UserDto;
 import com.petalio.blossom.network.UserProfileResponse;
@@ -54,9 +52,6 @@ public class ProfileFragment extends Fragment {
 
     private static final String PREFS_NAME = "PetalioUserPrefs";
     private static final String KEY_AVATAR_URI = "PROFILE_AVATAR_URI";
-    private static final String KEY_REMINDER_TITLE = "REMINDER_TITLE";
-    private static final String KEY_REMINDER_DATE = "REMINDER_DATE";
-    private static final String KEY_REMINDER_PRESET = "REMINDER_PRESET";
 
     private View btnEditProfileHeader;
     private View btnAvatar;
@@ -65,10 +60,9 @@ public class ProfileFragment extends Fragment {
     private TextView badgeMembershipTier, badgeVerifiedBuyer;
     private TextView tvMetricOrdersCount, tvMetricPointsCount, tvMetricWalletCount;
     private CardView cardMetricOrders, cardMetricPoints, cardMetricWallet;
-    private CardView cardRewardsBanner, cardReminderItem;
+    private CardView cardRewardsBanner;
     private TextView btnRedeemPoints, tvRewardsSubtitle;
     private ProgressBar pbRewardsProgress;
-    private TextView tvReminderTitle, tvReminderDate, tvReminderPreset;
     private TextView tvSavedAddressesCount;
     private View rowSavedAddresses, rowFavourites, rowSupport, rowSecurity;
     private SwitchCompat switchNotifications;
@@ -168,11 +162,6 @@ public class ProfileFragment extends Fragment {
         tvRewardsSubtitle = v.findViewById(R.id.tvRewardsSubtitle);
         pbRewardsProgress = v.findViewById(R.id.pbRewardsProgress);
 
-        cardReminderItem = v.findViewById(R.id.cardReminderItem);
-        tvReminderTitle = v.findViewById(R.id.tvReminderTitle);
-        tvReminderDate = v.findViewById(R.id.tvReminderDate);
-        tvReminderPreset = v.findViewById(R.id.tvReminderPreset);
-
         tvSavedAddressesCount = v.findViewById(R.id.tvSavedAddressesCount);
         rowSavedAddresses = v.findViewById(R.id.rowSavedAddresses);
         rowFavourites = v.findViewById(R.id.rowFavourites);
@@ -236,14 +225,6 @@ public class ProfileFragment extends Fragment {
         } else {
             resetDefaultAvatar();
         }
-
-        // Load user-scoped cached floral reminders
-        String remTitle = PetalioUserPrefs.getScopedString(requireContext(), KEY_REMINDER_TITLE, currentUserId, "No upcoming occasions set");
-        String remDate = PetalioUserPrefs.getScopedString(requireContext(), KEY_REMINDER_DATE, currentUserId, "+ Add Date");
-        String remPreset = PetalioUserPrefs.getScopedString(requireContext(), KEY_REMINDER_PRESET, currentUserId, "Tap to schedule anniversary, birthday, or floral occasion");
-        if (tvReminderTitle != null) tvReminderTitle.setText(remTitle);
-        if (tvReminderDate != null) tvReminderDate.setText(remDate);
-        if (tvReminderPreset != null) tvReminderPreset.setText(remPreset);
 
         if (tvSavedAddressesCount != null) {
             tvSavedAddressesCount.setText("Saved Delivery Addresses (" + (address.trim().isEmpty() ? "0" : "1") + ")");
@@ -310,52 +291,6 @@ public class ProfileFragment extends Fragment {
                                     public void onFailure(Call<UserProfileResponse> c, Throwable t) {
                                     }
                                 });
-                    }
-                });
-
-        // 2. Fetch Floral Reminders from MySQL
-        fetchLiveRemindersFromBackend(currentUserId);
-    }
-
-    private void fetchLiveRemindersFromBackend(int userId) {
-        if (getContext() == null || userId <= 0) return;
-
-        ApiClient.getApiService(requireContext()).getReminders(userId)
-                .enqueue(new Callback<RemindersResponse>() {
-                    @Override
-                    public void onResponse(Call<RemindersResponse> call, Response<RemindersResponse> response) {
-                        if (!isAdded() || getContext() == null) return;
-                        if (response.isSuccessful() && response.body() != null) {
-                            List<ReminderDto> list = response.body().getReminders();
-                            if (list != null && !list.isEmpty()) {
-                                ReminderDto latest = list.get(0);
-                                String title = latest.getOccasionTitle();
-                                String date = latest.getOccasionDate();
-                                String preset = latest.getBouquetPreset();
-
-                                if (tvReminderTitle != null) tvReminderTitle.setText(title);
-                                if (tvReminderDate != null) tvReminderDate.setText(date);
-                                if (tvReminderPreset != null) {
-                                    tvReminderPreset.setText(!preset.isEmpty()
-                                            ? ("Preset: " + preset + " • Scheduled Delivery")
-                                            : "Scheduled for fresh morning estate delivery");
-                                }
-
-                                if (getContext() != null && userId == resolveActiveCustomerId()) {
-                                    PetalioUserPrefs.putScopedString(requireContext(), KEY_REMINDER_TITLE, userId, title);
-                                    PetalioUserPrefs.putScopedString(requireContext(), KEY_REMINDER_DATE, userId, date);
-                                    PetalioUserPrefs.putScopedString(requireContext(), KEY_REMINDER_PRESET, userId, preset);
-                                }
-                            } else {
-                                if (tvReminderTitle != null) tvReminderTitle.setText("No upcoming occasions set");
-                                if (tvReminderDate != null) tvReminderDate.setText("+ Add Date");
-                                if (tvReminderPreset != null) tvReminderPreset.setText("Tap to schedule anniversary, birthday, or floral occasion");
-                            }
-                        }
-                    }
-
-                    @Override
-                    public void onFailure(Call<RemindersResponse> call, Throwable t) {
                     }
                 });
     }
@@ -448,8 +383,6 @@ public class ProfileFragment extends Fragment {
         AnimationUtilsHelper.applyPressScale(cardMetricPoints);
         AnimationUtilsHelper.applyPressScale(cardMetricWallet);
         AnimationUtilsHelper.applyPressScale(btnRedeemPoints);
-        AnimationUtilsHelper.applyPressScale(cardReminderItem);
-        AnimationUtilsHelper.applyPressScale(tvReminderDate);
         AnimationUtilsHelper.applyPressScale(rowSavedAddresses);
         AnimationUtilsHelper.applyPressScale(rowFavourites);
         AnimationUtilsHelper.applyPressScale(rowSupport);
@@ -483,12 +416,6 @@ public class ProfileFragment extends Fragment {
 
         // Bloom Rewards Club Redeem Dialog
         btnRedeemPoints.setOnClickListener(v -> showRedeemRewardsDialog());
-
-        // Floral Reminder Item Click -> Edit Occasion Reminder
-        cardReminderItem.setOnClickListener(v -> showEditReminderDialog());
-        if (tvReminderDate != null) {
-            tvReminderDate.setOnClickListener(v -> showEditReminderDialog());
-        }
 
         // Saved Delivery Addresses -> View & Edit
         rowSavedAddresses.setOnClickListener(v -> showSavedAddressesDialog());
@@ -844,97 +771,6 @@ public class ProfileFragment extends Fragment {
                 Toast.makeText(getContext(), "Network error: " + t.getMessage(), Toast.LENGTH_SHORT).show();
             }
         });
-    }
-
-    private void showEditReminderDialog() {
-        if (getContext() == null) return;
-
-        View dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_floral_reminder, null);
-
-        TextInputEditText etTitle = dialogView.findViewById(R.id.etReminderTitle);
-        TextInputEditText etDate = dialogView.findViewById(R.id.etReminderDate);
-        TextInputEditText etPreset = dialogView.findViewById(R.id.etReminderPreset);
-
-        Button btnCancel = dialogView.findViewById(R.id.btnCancelReminder);
-        Button btnSave = dialogView.findViewById(R.id.btnSaveReminder);
-
-        int uid = resolveActiveCustomerId();
-        etTitle.setText(PetalioUserPrefs.getScopedString(requireContext(), KEY_REMINDER_TITLE, uid, ""));
-        etDate.setText(PetalioUserPrefs.getScopedString(requireContext(), KEY_REMINDER_DATE, uid, ""));
-        etPreset.setText(PetalioUserPrefs.getScopedString(requireContext(), KEY_REMINDER_PRESET, uid, ""));
-
-        AlertDialog.Builder builder = new AlertDialog.Builder(requireContext())
-                .setView(dialogView)
-                .setCancelable(true);
-
-        AlertDialog dialog = builder.create();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-        }
-
-        btnCancel.setOnClickListener(v -> dialog.dismiss());
-
-        btnSave.setOnClickListener(v -> {
-            String newTitle = etTitle.getText() != null ? etTitle.getText().toString().trim() : "";
-            String newDate = etDate.getText() != null ? etDate.getText().toString().trim() : "";
-            String newPreset = etPreset.getText() != null ? etPreset.getText().toString().trim() : "";
-
-            if (newTitle.isEmpty()) {
-                Toast.makeText(getContext(), "Please enter an occasion title", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-            if (newDate.isEmpty()) {
-                newDate = "Upcoming";
-            }
-
-            saveReminderToBackend(newTitle, newDate, newPreset);
-            dialog.dismiss();
-        });
-
-        dialog.show();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-        }
-    }
-
-    private void saveReminderToBackend(String title, String date, String preset) {
-        if (getContext() == null || currentUserId <= 0) return;
-
-        ReminderDto dto = new ReminderDto(currentUserId, title, date, preset);
-        ApiClient.getApiService(requireContext()).saveReminder(dto)
-                .enqueue(new Callback<CommonResponse>() {
-                    @Override
-                    public void onResponse(Call<CommonResponse> call, Response<CommonResponse> response) {
-                        if (!isAdded() || getContext() == null) return;
-                        if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
-                            Toast.makeText(getContext(), "Occasion reminder saved!", Toast.LENGTH_SHORT).show();
-                            fetchLiveRemindersFromBackend(currentUserId);
-                        } else {
-                            // Update locally if backend response differs
-                            updateLocalReminderView(title, date, preset);
-                        }
-                    }
-
-                    @Override
-                    public void onFailure(Call<CommonResponse> call, Throwable t) {
-                        if (!isAdded() || getContext() == null) return;
-                        updateLocalReminderView(title, date, preset);
-                    }
-                });
-    }
-
-    private void updateLocalReminderView(String title, String date, String preset) {
-        if (tvReminderTitle != null) tvReminderTitle.setText(title);
-        if (tvReminderDate != null) tvReminderDate.setText(date);
-        if (tvReminderPreset != null) {
-            tvReminderPreset.setText(!preset.isEmpty() ? ("Preset: " + preset) : "Scheduled for fresh morning estate delivery");
-        }
-        if (getContext() != null && currentUserId > 0) {
-            PetalioUserPrefs.putScopedString(requireContext(), KEY_REMINDER_TITLE, currentUserId, title);
-            PetalioUserPrefs.putScopedString(requireContext(), KEY_REMINDER_DATE, currentUserId, date);
-            PetalioUserPrefs.putScopedString(requireContext(), KEY_REMINDER_PRESET, currentUserId, preset);
-        }
     }
 
     private void showSavedAddressesDialog() {

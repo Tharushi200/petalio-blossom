@@ -178,9 +178,6 @@ public class LoginActivity extends AppCompatActivity {
     }
 
     private void setupClickListeners() {
-        ivLogo.setOnClickListener(v -> showServerConfigDialog());
-        tvTagline.setOnClickListener(v -> showServerConfigDialog());
-
         btnLogin.setOnClickListener(v -> {
             v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).withEndAction(() -> {
                 v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
@@ -293,51 +290,6 @@ public class LoginActivity extends AppCompatActivity {
                 Toast.makeText(LoginActivity.this, msg, Toast.LENGTH_LONG).show();
             }
         });
-    }
-
-    private void showServerConfigDialog() {
-        View dialogView = getLayoutInflater().inflate(R.layout.dialog_server_config, null);
-
-        TextView tvCurrentServerUrl = dialogView.findViewById(R.id.tvCurrentServerUrl);
-        com.google.android.material.textfield.TextInputEditText etServerHost = dialogView.findViewById(R.id.etServerHost);
-        Button btnQuickUsb = dialogView.findViewById(R.id.btnQuickUsb);
-        Button btnQuickWifi = dialogView.findViewById(R.id.btnQuickWifi);
-        Button btnCancel = dialogView.findViewById(R.id.btnCancelServerConfig);
-        Button btnSave = dialogView.findViewById(R.id.btnSaveServerConfig);
-
-        String currentUrl = ApiClient.getBaseUrl(this);
-        tvCurrentServerUrl.setText(currentUrl);
-        String cleanHost = currentUrl.endsWith("/api/")
-                ? currentUrl.substring(0, currentUrl.length() - 5)
-                : currentUrl;
-        if (cleanHost.startsWith("http://")) {
-            cleanHost = cleanHost.substring("http://".length());
-        }
-        etServerHost.setText(cleanHost);
-
-        androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setView(dialogView)
-                .setCancelable(true)
-                .create();
-
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-        }
-
-        btnQuickUsb.setOnClickListener(v -> etServerHost.setText("127.0.0.1:5000"));
-        btnQuickWifi.setOnClickListener(v -> etServerHost.setText("192.168.137.1:5000"));
-        btnCancel.setOnClickListener(v -> dialog.dismiss());
-
-        btnSave.setOnClickListener(v -> {
-            String text = etServerHost.getText() != null ? etServerHost.getText().toString().trim() : "";
-            if (!text.isEmpty()) {
-                ApiClient.updateServerEndpoint(this, text);
-                Toast.makeText(this, "Server updated: " + ApiClient.getBaseUrl(this), Toast.LENGTH_SHORT).show();
-                dialog.dismiss();
-            }
-        });
-
-        dialog.show();
     }
 
     private void saveUserSession(UserDto user) {

@@ -61,4 +61,5 @@
     <color name="star_active">#9E1946</color>
     <color name="star_inactive">#E2CBD2</color>
     <color name="error_red">#DC2626</color>
+    <color name="splash_logo_bg">#FAF6F5</color>
 </resources>
