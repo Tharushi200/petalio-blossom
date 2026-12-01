@@ -378,14 +378,14 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
         );
 
         // Wishlist Favorite state
-        boolean isFav = WishlistManager.isFavorite(context, flower.name);
+        boolean isFav = WishlistManager.isFavorite(context, flower.id, flower.name);
         updateFavIcon(holder.btnFlowerFav, isFav);
 
         holder.btnFlowerFav.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 AnimationUtilsHelper.playHeartBounce(holder.btnFlowerFav);
-                boolean newState = WishlistManager.toggleFavorite(context, flower.name);
+                boolean newState = WishlistManager.toggleFavorite(context, flower.id, flower.name);
                 updateFavIcon(holder.btnFlowerFav, newState);
                 Toast.makeText(context, newState ? "Added " + flower.name + " to Wishlist" : "Removed " + flower.name + " from Wishlist", Toast.LENGTH_SHORT).show();
             }
@@ -394,10 +394,14 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
         // Tactile Press Scale on Card
         AnimationUtilsHelper.applyPressScale(holder.cardFlowerRoot);
 
-        // Click to open Flower Detail Screen with Shared Element Hero Transition
+        // Click to open Flower Detail Screen with Shared Element Hero Transition (guard Out of Stock)
         holder.cardFlowerRoot.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (flower.available <= 0) {
+                    Toast.makeText(context, flower.name + " is currently out of stock.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 Intent intent = new Intent(context, FlowerDetailActivity.class);
                 intent.putExtra("FLOWER_ID", flower.id);
                 intent.putExtra("FLOWER_NAME", flower.name);

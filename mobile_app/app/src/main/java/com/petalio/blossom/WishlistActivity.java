@@ -110,8 +110,11 @@ public class WishlistActivity extends AppCompatActivity {
                             savedFlowers.clear();
                             if (response.isSuccessful() && response.body() != null
                                     && response.body().getFlowers() != null) {
+                                java.util.Set<Integer> seenIds = new java.util.HashSet<>();
                                 for (FlowerDto dto : response.body().getFlowers()) {
-                                    if (WishlistManager.isFavorite(WishlistActivity.this, dto.getName())) {
+                                    if (dto.getFlowerId() > 0 && !seenIds.contains(dto.getFlowerId())
+                                            && WishlistManager.isFavorite(WishlistActivity.this, dto.getFlowerId(), dto.getName())) {
+                                        seenIds.add(dto.getFlowerId());
                                         savedFlowers.add(dto);
                                     }
                                 }
@@ -220,6 +223,10 @@ public class WishlistActivity extends AppCompatActivity {
             AnimationUtilsHelper.applyPressScale(holder.btnAddToCart);
 
             holder.card.setOnClickListener(v -> {
+                if (dto.getStockQuantity() <= 0) {
+                    Toast.makeText(WishlistActivity.this, dto.getName() + " is currently out of stock.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 Intent intent = new Intent(WishlistActivity.this, FlowerDetailActivity.class);
                 intent.putExtra("FLOWER_ID", dto.getFlowerId());
                 intent.putExtra("FLOWER_NAME", dto.getName());
@@ -234,14 +241,21 @@ public class WishlistActivity extends AppCompatActivity {
             });
 
             holder.btnRemove.setOnClickListener(v -> {
-                WishlistManager.setFavorite(WishlistActivity.this, dto.getName(), false);
-                savedFlowers.remove(position);
+                WishlistManager.setFavorite(WishlistActivity.this, dto.getFlowerId(), dto.getName(), false);
+                int pos = holder.getAdapterPosition();
+                if (pos != RecyclerView.NO_POSITION && pos < savedFlowers.size()) {
+                    savedFlowers.remove(pos);
+                }
                 updateEmptyState();
                 Toast.makeText(WishlistActivity.this, dto.getName() + " removed from your Wishlist", Toast.LENGTH_SHORT)
                         .show();
             });
 
             holder.btnAddToCart.setOnClickListener(v -> {
+                if (dto.getStockQuantity() <= 0) {
+                    Toast.makeText(WishlistActivity.this, dto.getName() + " is currently out of stock.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 CartManager.getInstance(WishlistActivity.this).addItem(new CartManager.CartItem(
                         dto.getFlowerId(),
                         dto.getName(),

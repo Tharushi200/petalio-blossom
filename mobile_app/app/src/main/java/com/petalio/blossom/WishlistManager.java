@@ -84,17 +84,32 @@ public class WishlistManager {
         return flowerName.trim().toLowerCase(Locale.ROOT).replace("'", "").replace(" ", "_");
     }
 
+    private static String resolveItemKey(int flowerId, String flowerName) {
+        if (flowerId > 0) {
+            return "id_" + flowerId;
+        }
+        return normalizeFlowerKey(flowerName);
+    }
+
     private static Set<String> readScopedKeys(Context context, int userId) {
         Set<String> stored = getPrefs(context).getStringSet(getScopedWishlistKey(userId), null);
         return stored != null ? new HashSet<>(stored) : new HashSet<>();
     }
 
     public static boolean isFavorite(Context context, String flowerName) {
-        if (context == null || flowerName == null || flowerName.trim().isEmpty()) return false;
+        return isFavorite(context, 0, flowerName);
+    }
+
+    public static boolean isFavorite(Context context, int flowerId, String flowerName) {
+        if (context == null) return false;
+        if (flowerId <= 0 && (flowerName == null || flowerName.trim().isEmpty())) return false;
         int userId = resolveActiveUserId(context);
         if (userId <= 0) return false;
-        String itemKey = normalizeFlowerKey(flowerName);
-        return readScopedKeys(context, userId).contains(itemKey);
+        Set<String> keys = readScopedKeys(context, userId);
+        if (flowerId > 0) {
+            return keys.contains("id_" + flowerId);
+        }
+        return keys.contains(normalizeFlowerKey(flowerName));
     }
 
     public static void setFavorite(Context context, String flowerName, boolean isFav) {
@@ -102,15 +117,19 @@ public class WishlistManager {
     }
 
     public static void setFavorite(Context context, int flowerId, String flowerName, boolean isFav) {
-        if (context == null || flowerName == null || flowerName.trim().isEmpty()) return;
+        if (context == null) return;
+        if (flowerId <= 0 && (flowerName == null || flowerName.trim().isEmpty())) return;
         final int userId = resolveActiveUserId(context);
         if (userId <= 0) return;
-        String itemKey = normalizeFlowerKey(flowerName);
+        String itemKey = resolveItemKey(flowerId, flowerName != null ? flowerName : "");
         Set<String> keys = readScopedKeys(context, userId);
         if (isFav) {
             keys.add(itemKey);
         } else {
             keys.remove(itemKey);
+            if (flowerName != null && !flowerName.trim().isEmpty()) {
+                keys.remove(normalizeFlowerKey(flowerName));
+            }
         }
         getPrefs(context).edit().putStringSet(getScopedWishlistKey(userId), keys).apply();
 
@@ -133,10 +152,11 @@ public class WishlistManager {
     }
 
     public static boolean toggleFavorite(Context context, int flowerId, String flowerName) {
-        if (context == null || flowerName == null || flowerName.trim().isEmpty()) return false;
+        if (context == null) return false;
+        if (flowerId <= 0 && (flowerName == null || flowerName.trim().isEmpty())) return false;
         int userId = resolveActiveUserId(context);
         if (userId <= 0) return false;
-        boolean newState = !isFavorite(context, flowerName);
+        boolean newState = !isFavorite(context, flowerId, flowerName);
         setFavorite(context, flowerId, flowerName, newState);
         return newState;
     }
@@ -156,16 +176,23 @@ public class WishlistManager {
             @Override
             public void onResponse(@NonNull Call<WishlistResponse> call, @NonNull Response<WishlistResponse> response) {
                 if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
+                    List<Integer> ids = response.body().getFlowerIds();
                     List<String> names = response.body().getFlowerNames();
-                    if (names != null) {
-                        Set<String> serverKeys = new HashSet<>();
+                    Set<String> serverKeys = new HashSet<>();
+                    if (ids != null && !ids.isEmpty()) {
+                        for (Integer id : ids) {
+                            if (id != null && id > 0) {
+                                serverKeys.add("id_" + id);
+                            }
+                        }
+                    } else if (names != null) {
                         for (String n : names) {
                             if (n != null && !n.trim().isEmpty()) {
                                 serverKeys.add(normalizeFlowerKey(n));
                             }
                         }
-                        getPrefs(appCtx).edit().putStringSet(getScopedWishlistKey(userId), serverKeys).apply();
                     }
+                    getPrefs(appCtx).edit().putStringSet(getScopedWishlistKey(userId), serverKeys).apply();
                 }
                 if (onComplete != null) onComplete.run();
             }

@@ -338,7 +338,7 @@ public class FlowerDetailActivity extends AppCompatActivity {
             }
         }
 
-        isFav = WishlistManager.isFavorite(this, flowerName);
+        isFav = WishlistManager.isFavorite(this, flowerId, flowerName);
         updateFavIcon(isFav);
     }
 
@@ -419,7 +419,7 @@ public class FlowerDetailActivity extends AppCompatActivity {
         AnimationUtilsHelper.applyPressScale(btnFavDetail);
         btnFavDetail.setOnClickListener(v -> {
             AnimationUtilsHelper.playHeartBounce(btnFavDetail);
-            isFav = WishlistManager.toggleFavorite(this, flowerName);
+            isFav = WishlistManager.toggleFavorite(this, flowerId, flowerName);
             updateFavIcon(isFav);
             Toast.makeText(this, isFav ? "Added to Wishlist!" : "Removed from Wishlist", Toast.LENGTH_SHORT).show();
         });
