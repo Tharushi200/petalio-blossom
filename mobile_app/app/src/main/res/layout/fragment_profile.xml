@@ -186,7 +186,7 @@
             <androidx.cardview.widget.CardView
                 android:id="@+id/cardMetricOrders"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_marginEnd="5dp"
                 android:layout_weight="1"
                 android:clickable="true"
@@ -197,24 +197,32 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:gravity="center"
                     android:orientation="vertical"
                     android:padding="12dp">
 
                     <TextView
                         android:id="@+id/tvMetricOrdersCount"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_width="match_parent"
+                        android:layout_height="26dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:singleLine="true"
                         android:text="0"
                         android:textColor="@color/primary_forest"
                         android:textSize="18sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        app:autoSizeMaxTextSize="18sp"
+                        app:autoSizeMinTextSize="11sp"
+                        app:autoSizeStepGranularity="1sp"
+                        app:autoSizeTextType="uniform" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:maxLines="1"
                         android:text="Orders"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
@@ -225,7 +233,7 @@
             <androidx.cardview.widget.CardView
                 android:id="@+id/cardMetricPoints"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_marginStart="3dp"
                 android:layout_marginEnd="3dp"
                 android:layout_weight="1"
@@ -237,24 +245,32 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:gravity="center"
                     android:orientation="vertical"
                     android:padding="12dp">
 
                     <TextView
                         android:id="@+id/tvMetricPointsCount"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_width="match_parent"
+                        android:layout_height="26dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:singleLine="true"
                         android:text="0"
                         android:textColor="@color/accent_blossom_pink"
                         android:textSize="18sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        app:autoSizeMaxTextSize="18sp"
+                        app:autoSizeMinTextSize="11sp"
+                        app:autoSizeStepGranularity="1sp"
+                        app:autoSizeTextType="uniform" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:maxLines="1"
                         android:text="Points"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
@@ -265,7 +281,7 @@
             <androidx.cardview.widget.CardView
                 android:id="@+id/cardMetricWallet"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_marginStart="5dp"
                 android:layout_weight="1"
                 android:clickable="true"
@@ -276,24 +292,32 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:gravity="center"
                     android:orientation="vertical"
                     android:padding="12dp">
 
                     <TextView
                         android:id="@+id/tvMetricWalletCount"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_width="match_parent"
+                        android:layout_height="26dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:singleLine="true"
                         android:text="Rs. 0"
                         android:textColor="@color/accent_leaf_green"
                         android:textSize="18sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        app:autoSizeMaxTextSize="18sp"
+                        app:autoSizeMinTextSize="11sp"
+                        app:autoSizeStepGranularity="1sp"
+                        app:autoSizeTextType="uniform" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:maxLines="1"
                         android:text="Wallet"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
