@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS users (
     status ENUM('PENDING', 'ACTIVE', 'REJECTED') DEFAULT 'ACTIVE',
     reset_token VARCHAR(255) NULL,
     reset_token_expiry DATETIME NULL,
+    reset_token_expires DATETIME NULL,
+    redeemed_points INT DEFAULT 0,
+    bonus_wallet DECIMAL(10, 2) DEFAULT 0.00,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -35,6 +38,8 @@ CREATE TABLE IF NOT EXISTS customers (
     contact_number VARCHAR(20) NULL,
     address VARCHAR(255) NOT NULL,
     city VARCHAR(50) DEFAULT 'Colombo',
+    redeemed_points INT DEFAULT 0,
+    bonus_wallet DECIMAL(10, 2) DEFAULT 0.00,
     registered_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (customer_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
@@ -45,12 +50,16 @@ CREATE TABLE IF NOT EXISTS customers (
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS suppliers (
     supplier_id INT PRIMARY KEY,
+    supplier_code VARCHAR(30) DEFAULT NULL,
     supplier_name VARCHAR(120) NOT NULL,
     contact_number VARCHAR(20) NOT NULL,
     city VARCHAR(60) DEFAULT 'Nuwara Eliya',
     address VARCHAR(255) NOT NULL,
     monthly_capacity INT DEFAULT 15000,
     is_approved BOOLEAN DEFAULT FALSE,
+    reg_payment_ref VARCHAR(120) NULL,
+    reg_payment_amount DECIMAL(10, 2) NULL,
+    reg_payment_date DATETIME NULL,
     registered_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (supplier_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
@@ -79,6 +88,9 @@ CREATE TABLE IF NOT EXISTS flowers (
     unit_price DECIMAL(10, 2) NOT NULL,
     image_url TEXT,
     description TEXT,
+    supplier_id INT NULL,
+    stock_quantity INT DEFAULT 100,
+    stock INT DEFAULT 100,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -88,9 +100,13 @@ CREATE TABLE IF NOT EXISTS flowers (
 CREATE TABLE IF NOT EXISTS supplier_flowers (
     supplier_flower_id INT AUTO_INCREMENT PRIMARY KEY,
     supplier_id INT NOT NULL,
+    supplier_user_id INT DEFAULT 3,
     flower_id INT NOT NULL,
+    flower_name VARCHAR(120) DEFAULT '',
     supply_price DECIMAL(10, 2) NOT NULL,
+    supply_capacity INT DEFAULT 100,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY unique_supplier_flower (supplier_id, flower_id),
     FOREIGN KEY (supplier_id) REFERENCES users(user_id) ON DELETE CASCADE,
     FOREIGN KEY (flower_id) REFERENCES flowers(flower_id) ON DELETE CASCADE
@@ -117,12 +133,14 @@ CREATE TABLE IF NOT EXISTS orders (
     order_code VARCHAR(30) UNIQUE NOT NULL,
     customer_id INT NOT NULL,
     officer_id INT NULL,
+    supplier_id INT NULL,
     order_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     season_event VARCHAR(50) DEFAULT 'Normal',
     delivery_address VARCHAR(255) NULL,
     delivery_city VARCHAR(50) DEFAULT 'Colombo',
     payment_status ENUM('UNPAID', 'PAID') DEFAULT 'UNPAID',
     status ENUM('PENDING', 'CONFIRMED', 'SHIPPED', 'DELIVERED', 'CANCELLED') DEFAULT 'PENDING',
+    fulfilment_status VARCHAR(50) DEFAULT 'Preparing',
     FOREIGN KEY (customer_id) REFERENCES users(user_id),
     FOREIGN KEY (officer_id) REFERENCES users(user_id)
 );
@@ -181,7 +199,11 @@ CREATE TABLE IF NOT EXISTS deliveries (
     delivery_id INT AUTO_INCREMENT PRIMARY KEY,
     delivery_code VARCHAR(30) UNIQUE NULL,
     order_id INT NOT NULL UNIQUE,
-    business_officer_id INT NOT NULL,
+    business_officer_id INT NULL DEFAULT 2,
+    vehicle_number VARCHAR(50) DEFAULT NULL,
+    driver_name VARCHAR(100) DEFAULT NULL,
+    driver_phone VARCHAR(20) DEFAULT NULL,
+    destination_address VARCHAR(255) DEFAULT NULL,
     delivery_date DATE NULL,
     status ENUM('SCHEDULED', 'IN_TRANSIT', 'DELIVERED', 'FAILED') DEFAULT 'SCHEDULED',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -224,9 +246,12 @@ CREATE TABLE IF NOT EXISTS payments (
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS supplier_payments (
     supplier_payment_id INT AUTO_INCREMENT PRIMARY KEY,
-    place_order_id INT NOT NULL,
+    place_order_id INT NULL,
+    order_id INT NULL,
+    supplier_id INT NULL,
     amount DECIMAL(10, 2) NOT NULL,
     payment_method ENUM('BANK_TRANSFER', 'CASH') DEFAULT 'BANK_TRANSFER',
+    reference_note VARCHAR(120) NULL,
     payment_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     status ENUM('PENDING', 'COMPLETED') DEFAULT 'COMPLETED',
     FOREIGN KEY (place_order_id) REFERENCES place_orders(place_order_id)
@@ -252,6 +277,8 @@ CREATE TABLE IF NOT EXISTS expenses (
 CREATE TABLE IF NOT EXISTS rating_reviews (
     review_id INT AUTO_INCREMENT PRIMARY KEY,
     order_id INT NOT NULL,
+    flower_id INT NULL,
+    customer_id INT NULL,
     rating INT CHECK (rating BETWEEN 1 AND 5),
     comment TEXT,
     review_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -260,13 +287,17 @@ CREATE TABLE IF NOT EXISTS rating_reviews (
 
 -- ------------------------------------------------------------
 -- 17. Notifications
--- Removed: title
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS notifications (
     notification_id INT AUTO_INCREMENT PRIMARY KEY,
+    id INT NULL,
     order_id INT NULL,
-    user_id INT NOT NULL,
+    user_id INT NULL,
+    role VARCHAR(50) DEFAULT 'ALL',
+    title VARCHAR(255) DEFAULT '',
     message TEXT NOT NULL,
+    type VARCHAR(50) DEFAULT 'SYSTEM',
+    is_read TINYINT(1) DEFAULT 0,
     status ENUM('UNREAD', 'READ') DEFAULT 'UNREAD',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (order_id) REFERENCES orders(order_id),
@@ -285,6 +316,19 @@ CREATE TABLE IF NOT EXISTS demand_forecasts (
     forecast_date DATE NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (flower_id) REFERENCES flowers(flower_id)
+);
+
+-- ------------------------------------------------------------
+-- 19. Customer Wishlists
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS wishlists (
+    wishlist_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    flower_id INT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY unique_user_flower (user_id, flower_id),
+    INDEX idx_wishlist_user (user_id),
+    INDEX idx_wishlist_flower (flower_id)
 );
 
 -- ============================================================
