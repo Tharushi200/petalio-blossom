@@ -176,11 +176,10 @@ def predict():
 
     breakdown = []
     total_horizon_demand = 0
-    today = datetime.now()
 
     days_to_project = min(max(horizon, 7), 30)
     for i in range(days_to_project):
-        curr_date = today + timedelta(days=i)
+        curr_date = target_date + timedelta(days=i)
         d_month = curr_date.month
         d_day = curr_date.day
         d_dow = curr_date.weekday()
@@ -220,6 +219,8 @@ def predict():
         f"20% Buffer Cold Storage ({int(total_horizon_demand * 0.20)} bunches)"
     )
 
+    recommended_stock = int(round(total_horizon_demand * 1.15))
+
     return jsonify({
         "flower_type": raw_flower,
         "normalized_flower": clean_flower,
@@ -230,6 +231,7 @@ def predict():
         "target_date": target_date_str,
         "predicted_demand_quantity": total_horizon_demand,
         "predictedBunches": total_horizon_demand,
+        "recommended_stock": recommended_stock,
         "unit_price": price_per_unit,
         "growthRate": growth_rate,
         "accuracy": "95.2%",
@@ -242,5 +244,6 @@ def forecast_7days():
     return predict()
 
 if __name__ == '__main__':
-    print("Starting Petalio Blossom ML Demand Forecasting Service on http://127.0.0.1:5000 ...")
-    app.run(host='127.0.0.1', port=5000, debug=False)
+    port = int(os.environ.get('PORT', 5002))
+    print(f"Starting Petalio Blossom ML Demand Forecasting Service on http://127.0.0.1:{port} ...")
+    app.run(host='127.0.0.1', port=port, debug=False)
