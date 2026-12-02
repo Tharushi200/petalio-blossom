@@ -40,18 +40,6 @@ app.get('/', (req, res) => {
 async function initDatabaseTables() {
   try {
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS floral_reminders (
-        reminder_id INT AUTO_INCREMENT PRIMARY KEY,
-        user_id INT NOT NULL,
-        occasion_title VARCHAR(120) NOT NULL,
-        occasion_date VARCHAR(50) NOT NULL,
-        bouquet_preset VARCHAR(120) DEFAULT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-    `);
-    console.log('🌸 MySQL table floral_reminders is ready');
-
-    await pool.query(`
       CREATE TABLE IF NOT EXISTS supplier_flowers (
         id INT AUTO_INCREMENT PRIMARY KEY,
         supplier_user_id INT NOT NULL,
@@ -174,17 +162,6 @@ async function initDatabaseTables() {
         await pool.query('ALTER TABLE users ADD COLUMN reset_token_expires DATETIME NULL');
       } catch (__) { }
     }
-    try {
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS loyalty_redemptions (
-          redemption_id INT AUTO_INCREMENT PRIMARY KEY,
-          customer_id INT NOT NULL,
-          points_redeemed INT NOT NULL DEFAULT 500,
-          wallet_credited DECIMAL(10,2) NOT NULL DEFAULT 500.00,
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-      `);
-    } catch (_) { }
 
     try {
       await pool.query('ALTER TABLE suppliers ADD COLUMN supplier_code VARCHAR(30) DEFAULT NULL');
@@ -3841,31 +3818,39 @@ app.get([
       ? `Total settled payouts: ${totalPayoutsFormatted} across ${completedPayments.length} orders`
       : 'No settled payouts recorded yet';
 
-    // Dynamically calculate seasonal demand forecasts alongside live current stock scoped by supplier
+    // Dynamically calculate latest ML seasonal demand forecasts alongside live current stock scoped by supplier
     const [forecasts] = await pool.query(`
       SELECT
-        COALESCE(MAX(df.forecast_id), f.flower_id) AS forecast_id,
+        COALESCE(df.forecast_id, f.flower_id) AS forecast_id,
         f.flower_id,
         f.name AS flower_name,
-        COALESCE(MAX(df.season_event), 'Next 30 Days') AS season_event,
-        (COALESCE(MAX(df.predicted_demand), 0) + COALESCE(SUM(oi.quantity), 0)) AS predicted_demand,
+        COALESCE(df.season_event, 'Next 30 Days') AS season_event,
+        COALESCE(df.predicted_demand, COALESCE(SUM(oi.quantity), 0)) AS predicted_demand,
         COALESCE(SUM(oi.quantity), 0) AS live_ordered_stems,
         COALESCE(f.stock_quantity, inv.stock_quantity, f.stock, 0) AS current_stock,
         COALESCE(f.unit_price, 0) AS unit_price,
-        COALESCE(MAX(df.forecast_date), NOW()) AS forecast_date
+        COALESCE(df.forecast_date, NOW()) AS forecast_date
       FROM flowers f
       LEFT JOIN order_items oi ON f.flower_id = oi.flower_id
-      LEFT JOIN demand_forecasts df ON f.flower_id = df.flower_id
+      LEFT JOIN (
+        SELECT df1.*
+        FROM demand_forecasts df1
+        INNER JOIN (
+          SELECT flower_id, MAX(forecast_id) AS max_id
+          FROM demand_forecasts
+          GROUP BY flower_id
+        ) latest ON df1.forecast_id = latest.max_id
+      ) df ON f.flower_id = df.flower_id
       LEFT JOIN (
         SELECT flower_id, MAX(stock_quantity) AS stock_quantity
         FROM inventory
         GROUP BY flower_id
       ) inv ON f.flower_id = inv.flower_id
       ${flWhere}
-      GROUP BY f.flower_id, f.name, f.unit_price, f.stock_quantity, inv.stock_quantity, f.stock
+      GROUP BY f.flower_id, f.name, f.unit_price, f.stock_quantity, inv.stock_quantity, f.stock, df.forecast_id, df.season_event, df.predicted_demand, df.forecast_date
       HAVING predicted_demand > 0
-      ORDER BY live_ordered_stems DESC, predicted_demand DESC
-      LIMIT 10
+      ORDER BY df.forecast_id DESC, live_ordered_stems DESC, predicted_demand DESC
+      LIMIT 15
     `, flParams);
 
     const shortfallCount = forecasts.filter(f => Number(f.current_stock) < Number(f.predicted_demand)).length;
