@@ -123,15 +123,14 @@ public class PaymentActivity extends AppCompatActivity {
 
         String savedAddr = PetalioUserPrefs.getUserAddress(this);
         String savedCity = PetalioUserPrefs.getUserCity(this);
-        String savedPhone = PetalioUserPrefs.getUserPhone(this);
         if (etDeliveryAddress != null && savedAddr != null && !savedAddr.trim().isEmpty()) {
             etDeliveryAddress.setText(savedAddr);
         }
         if (etDeliveryCity != null && savedCity != null && !savedCity.trim().isEmpty()) {
             etDeliveryCity.setText(savedCity);
         }
-        if (etDeliveryPhone != null && savedPhone != null && !savedPhone.trim().isEmpty()) {
-            etDeliveryPhone.setText(savedPhone);
+        if (etDeliveryPhone != null) {
+            etDeliveryPhone.setText("");
         }
     }
 
@@ -231,6 +230,13 @@ public class PaymentActivity extends AppCompatActivity {
                 if (etDeliveryCity != null) {
                     etDeliveryCity.setError("Please enter delivery city");
                     etDeliveryCity.requestFocus();
+                }
+                return;
+            }
+            if (phone.isEmpty()) {
+                if (etDeliveryPhone != null) {
+                    etDeliveryPhone.setError("Please enter contact phone number");
+                    etDeliveryPhone.requestFocus();
                 }
                 return;
             }

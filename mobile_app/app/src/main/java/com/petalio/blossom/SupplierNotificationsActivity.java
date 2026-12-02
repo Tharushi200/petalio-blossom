@@ -167,6 +167,8 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
             startActivity(intent);
         } else if ("PAYMENT".equals(type)) {
             openSupplierMain(3); // Demand & Payments tab
+        } else if ("FORECAST".equals(type)) {
+            startActivity(new Intent(this, SupplierForecastsActivity.class));
         } else if ("LOW_STOCK".equals(type)) {
             openSupplierMain(2); // Stock tab
         } else {
