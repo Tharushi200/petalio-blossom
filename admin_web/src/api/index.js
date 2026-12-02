@@ -270,6 +270,60 @@ export const api = {
     return await res.json();
   },
 
+  createUser: async (userData) => {
+    const res = await fetch(`${API_BASE}/users`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(userData)
+    });
+    return await res.json();
+  },
+
+  deleteUser: async (userId) => {
+    const res = await fetch(`${API_BASE}/users/${userId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+    return await res.json();
+  },
+
+  // ─── Customers & Reviews Oversight ───────────────────────────
+  getCustomers: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/customers`, {
+        headers: getAuthHeaders()
+      });
+      return await res.json();
+    } catch (err) {
+      console.error('Failed to fetch customers:', err);
+      return { success: false, data: [] };
+    }
+  },
+
+  getReviews: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/reviews`, {
+        headers: getAuthHeaders()
+      });
+      return await res.json();
+    } catch (err) {
+      console.error('Failed to fetch reviews:', err);
+      return { success: false, data: [] };
+    }
+  },
+
+  getAdminOverview: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/admin/overview`, {
+        headers: getAuthHeaders()
+      });
+      return await res.json();
+    } catch (err) {
+      console.error('Failed to fetch admin overview:', err);
+      return { success: false, data: null };
+    }
+  },
+
   // ─── Supplier Capacity ───────────────────────────────────────
   getSupplierCapacities: async () => {
     try {

@@ -12,11 +12,10 @@ import LoginPage from './screens/auth/LoginPage';
 import ResetPasswordPage from './screens/auth/ResetPasswordPage';
 import AdminDashboard from './screens/admin/AdminDashboard';
 import UserManagement from './screens/admin/UserManagement';
-import SupplierApprovals from './screens/admin/SupplierApprovals';
+import CustomerRegistry from './screens/admin/CustomerRegistry';
+import AdminSuppliers from './screens/admin/AdminSuppliers';
 import StaffManagement from './screens/admin/StaffManagement';
-import FlowerCategories from './screens/admin/FlowerCategories';
 import AdminReports from './screens/admin/AdminReports';
-import SystemSettings from './screens/admin/SystemSettings';
 import OfficerDashboard from './screens/officer/OfficerDashboard';
 import FlowerCatalogue from './screens/officer/FlowerCatalogue';
 import Suppliers from './screens/officer/Suppliers';
@@ -45,15 +44,10 @@ export default function App() {
             <Route index element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="dashboard" element={<AdminDashboard />} />
             <Route path="users" element={<UserManagement />} />
-            <Route path="customers" element={<PlaceholderPage title="Customer Registry" description="Wholesale flower buyers registered through the Petalio Blossom mobile app." />} />
-            <Route path="suppliers" element={<PlaceholderPage title="Suppliers" description="Highland floriculture growers from Nuwara Eliya, Welimada, Badulla, and Kandy." />} />
-            <Route path="supplier-approvals" element={<SupplierApprovals />} />
+            <Route path="customers" element={<CustomerRegistry />} />
+            <Route path="suppliers" element={<AdminSuppliers />} />
             <Route path="staff" element={<StaffManagement />} />
-            <Route path="roles" element={<PlaceholderPage title="Roles & Permissions" description="Role-based access control for admin staff." />} />
-            <Route path="flower-categories" element={<FlowerCategories />} />
             <Route path="reports" element={<AdminReports />} />
-            <Route path="notifications" element={<PlaceholderPage title="System Notifications" description="Alerts for backups, authentication, and urgent farm advisories." />} />
-            <Route path="settings" element={<SystemSettings />} />
           </Route>
 
           {/* Business Officer Protected Routes */}

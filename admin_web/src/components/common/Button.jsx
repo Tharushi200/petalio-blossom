@@ -38,9 +38,13 @@ export default function Button({
         />
       ) : (
         <>
-          {Icon && iconPosition === 'left' && <Icon size={size === 'sm' ? 14 : 16} />}
+          {Icon && iconPosition === 'left' && (
+            React.isValidElement(Icon) ? Icon : <Icon size={size === 'sm' ? 14 : 16} />
+          )}
           {children}
-          {Icon && iconPosition === 'right' && <Icon size={size === 'sm' ? 14 : 16} />}
+          {Icon && iconPosition === 'right' && (
+            React.isValidElement(Icon) ? Icon : <Icon size={size === 'sm' ? 14 : 16} />
+          )}
         </>
       )}
     </button>

@@ -34,9 +34,9 @@ import ConfirmDialog from './ConfirmDialog';
 const ADMIN_NAV_ITEMS = [
   { path: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/admin/users', label: 'User Management', icon: Users },
-  { path: '/admin/supplier-approvals', label: 'Supplier Approvals', icon: UserCheck, badge: '7', badgeType: 'alert' },
+  { path: '/admin/customers', label: 'Customer Registry', icon: Star },
+  { path: '/admin/suppliers', label: 'Supplier Directory', icon: Flower2 },
   { path: '/admin/staff', label: 'Staff Management', icon: ShieldCheck },
-  { path: '/admin/flower-categories', label: 'Flower Categories', icon: Layers },
   { path: '/admin/reports', label: 'Reports', icon: FileText }
 ];
 
