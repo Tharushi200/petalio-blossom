@@ -560,9 +560,7 @@ export default function FlowerCatalogue() {
             };
           });
 
-          const dbNames = new Set(dbMapped.map((f) => f.name.toLowerCase()));
-          const remaining = INITIAL_FLOWERS.filter((p) => !dbNames.has(p.name.toLowerCase()));
-          setFlowers([...dbMapped, ...remaining]);
+          setFlowers(dbMapped);
         }
       })
       .catch(() => {

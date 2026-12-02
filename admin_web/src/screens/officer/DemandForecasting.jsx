@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   AreaChart,
   Area,
@@ -10,831 +10,670 @@ import {
 } from 'recharts';
 import {
   Brain,
-  TrendingUp,
   AlertTriangle,
   CheckCircle2,
   Sparkles,
-  Download,
   RefreshCw,
   Search,
   Package,
-  ChevronRight,
   Flame,
-  ArrowRight,
+  Send,
   Calendar,
-  Layers,
-  ShoppingCart
+  Download
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import { api } from '../../api';
 
-// ─── Sri Lankan Seasons Catalog (Clean & Visual) ──────────────────────────────
 const SEASONS_CATALOG = [
   {
     id: 'wedding-season',
+    apiSeason: 'Wedding Season',
     emoji: '💍',
     title: 'Wedding Season',
-    subtitle: 'Highland & Coastal Weddings',
     dates: 'Nov 15 – Dec 30',
-    surgeMultiplier: 1.65,
+    defaultDate: '2026-12-05',
     surgeLabel: '+65% Peak',
     color: 'var(--pb-rose)',
     bg: '#FFF1F5',
-    focusFlowers: 'Red Naomi Roses, Avalanche White, Asiatic Lilies',
     tip: 'Heavy wedding ballroom bookings in Colombo & Galle Fort.'
   },
   {
     id: 'christmas-newyear',
+    apiSeason: 'Christmas & Banquets',
     emoji: '🎄',
     title: 'Christmas & New Year',
-    subtitle: 'Hotel Galas & Banquets',
     dates: 'Dec 18 – Jan 05',
-    surgeMultiplier: 1.45,
+    defaultDate: '2026-12-22',
     surgeLabel: '+45% Peak',
     color: '#0284C7',
     bg: '#F0F9FF',
-    focusFlowers: 'White Roses, Red Anthuriums, Carnations',
     tip: 'Year-end corporate dinners and luxury hotel dining displays.'
   },
   {
     id: 'valentines-rush',
+    apiSeason: "Valentine's Day",
     emoji: '🌹',
     title: "Valentine's Rush",
-    subtitle: 'Cut-Flower Retail Spike',
     dates: 'Feb 01 – Feb 15',
-    surgeMultiplier: 2.2,
+    defaultDate: '2026-02-14',
     surgeLabel: '+120% Massive',
     color: '#B91C1C',
     bg: '#FEF2F2',
-    focusFlowers: 'Red Naomi Roses, Oriental Lilies, Gypsophila',
     tip: 'Highest single peak of the year. Florists pre-order 3 weeks ahead.'
   },
   {
     id: 'sinhala-tamil-newyear',
+    apiSeason: 'New Year',
     emoji: '🌞',
     title: 'Sinhala & Tamil Avurudu',
-    subtitle: 'Cultural & Family Season',
     dates: 'Apr 05 – Apr 20',
-    surgeMultiplier: 1.35,
+    defaultDate: '2026-04-13',
     surgeLabel: '+35% Peak',
     color: '#D97706',
     bg: '#FFFBEB',
-    focusFlowers: 'Marigolds, Lotus, Yellow Sunflowers',
     tip: 'Traditional floral arrangements, table centerpieces, and temple offerings.'
   },
   {
     id: 'vesak-poson',
+    apiSeason: 'Vesak & Poson',
     emoji: '🪔',
     title: 'Vesak & Poson Full Moon',
-    subtitle: 'Religious & Temple Days',
     dates: 'May 10 – Jun 15',
-    surgeMultiplier: 1.8,
+    defaultDate: '2026-05-20',
     surgeLabel: '+80% Peak',
     color: '#7C3AED',
     bg: '#FAF5FF',
-    focusFlowers: 'Sacred Pink Lotus, Araliya, Jasmine, Tuberoses',
     tip: 'Massive devotional offerings across Kelaniya, Kandy, and Anuradhapura.'
   },
   {
-    id: 'summer-tourist',
-    emoji: '🏖️',
-    title: 'Tourist & Destination Weddings',
-    subtitle: 'Coastal Resort Season',
-    dates: 'Jul 01 – Aug 31',
-    surgeMultiplier: 1.5,
-    surgeLabel: '+50% Peak',
-    color: '#059669',
-    bg: '#ECFDF5',
-    focusFlowers: 'Dendrobium Orchids, Bird of Paradise, Anthuriums',
-    tip: 'High hotel occupancy along the southern coast and Kandy Perahera.'
-  },
-  {
     id: 'current',
+    apiSeason: 'Normal',
     emoji: '📅',
-    title: 'Normal Baseline',
-    subtitle: 'Standard Day-to-Day',
-    dates: 'Next 30 Days',
-    surgeMultiplier: 1.0,
-    surgeLabel: 'Regular',
+    title: 'Custom / Normal Period',
+    dates: 'Any Date of Year',
+    defaultDate: new Date().toISOString().slice(0, 10),
+    surgeLabel: 'Any Date',
     color: 'var(--pb-plum)',
     bg: 'var(--pb-blush)',
-    focusFlowers: 'Standard hotel lobby displays and walk-in sales',
-    tip: 'Normal baseline wholesale demand across current corporate orders.'
+    tip: 'Pick any date or month of the year to forecast baseline wholesale demand.'
   }
-];
-
-// ─── 23 Master Flower Varieties ───────────────────────────────────────────────
-const BASE_VARIETIES = [
-  { id: 'F001', name: 'Red Naomi Rose', category: 'Rose', emoji: '🌹', currentStock: 1200, baseDemand: 3500, preferredSupplier: 'Nuwara Eliya Royale Rose Nurseries', unitPrice: 380, specialtySeason: ['wedding-season', 'valentines-rush'] },
-  { id: 'F002', name: 'Avalanche Snow White Rose', category: 'Rose', emoji: '🌹', currentStock: 950, baseDemand: 2800, preferredSupplier: 'Nuwara Eliya Royale Rose Nurseries', unitPrice: 340, specialtySeason: ['wedding-season', 'christmas-newyear'] },
-  { id: 'F003', name: 'Exotic Dendrobium Orchid', category: 'Orchid', emoji: '🪷', currentStock: 1400, baseDemand: 2200, preferredSupplier: 'Bandarawela Orchid Blooms', unitPrice: 420, specialtySeason: ['summer-tourist', 'wedding-season'] },
-  { id: 'F004', name: 'Phalaenopsis Orchid', category: 'Orchid', emoji: '🌺', currentStock: 600, baseDemand: 950, preferredSupplier: 'Bandarawela Orchid Blooms', unitPrice: 410, specialtySeason: ['summer-tourist'] },
-  { id: 'F005', name: 'Oriental Lily', category: 'Lily', emoji: '🌷', currentStock: 600, baseDemand: 1600, preferredSupplier: 'Hawa Eliya Exotic Lilies', unitPrice: 820, specialtySeason: ['wedding-season', 'valentines-rush'] },
-  { id: 'F006', name: 'Asiatic Lily', category: 'Lily', emoji: '🌼', currentStock: 820, baseDemand: 1450, preferredSupplier: 'Hawa Eliya Exotic Lilies', unitPrice: 810, specialtySeason: ['wedding-season'] },
-  { id: 'F007', name: 'Sacred Pink Lotus', category: 'Traditional', emoji: '🪷', currentStock: 500, baseDemand: 1100, preferredSupplier: 'Welimada Flora Growers', unitPrice: 350, specialtySeason: ['vesak-poson', 'sinhala-tamil-newyear'] },
-  { id: 'F008', name: 'Araliya (Frangipani)', category: 'Traditional', emoji: '🌸', currentStock: 700, baseDemand: 1200, preferredSupplier: 'Welimada Flora Growers', unitPrice: 280, specialtySeason: ['vesak-poson'] },
-  { id: 'F009', name: 'Wild Hill Jasmine', category: 'Traditional', emoji: '🌼', currentStock: 450, baseDemand: 800, preferredSupplier: 'Pedro Highlands Floral Farm', unitPrice: 300, specialtySeason: ['vesak-poson'] },
-  { id: 'F010', name: 'Highland Tuberose', category: 'Traditional', emoji: '🌾', currentStock: 400, baseDemand: 750, preferredSupplier: 'Pedro Highlands Floral Farm', unitPrice: 260, specialtySeason: ['vesak-poson'] },
-  { id: 'F011', name: 'Tropical Anthurium', category: 'Anthurium', emoji: '🪴', currentStock: 1100, baseDemand: 2100, preferredSupplier: 'Kandy Royal Flora Co.', unitPrice: 360, specialtySeason: ['christmas-newyear', 'summer-tourist'] },
-  { id: 'F012', name: 'Emerald Green Anthurium', category: 'Anthurium', emoji: '🍃', currentStock: 800, baseDemand: 1300, preferredSupplier: 'Kandy Royal Flora Co.', unitPrice: 370, specialtySeason: ['christmas-newyear'] },
-  { id: 'F013', name: 'Standard Carnation', category: 'Carnation', emoji: '🌸', currentStock: 1600, baseDemand: 2400, preferredSupplier: 'Welimada Flora Growers', unitPrice: 220, specialtySeason: ['christmas-newyear', 'wedding-season'] },
-  { id: 'F014', name: 'White Gypsophila (Baby’s Breath)', category: 'Filler', emoji: '☁️', currentStock: 900, baseDemand: 2900, preferredSupplier: 'Nuwara Eliya Royale Rose Nurseries', unitPrice: 280, specialtySeason: ['wedding-season', 'valentines-rush'] },
-  { id: 'F015', name: 'Pink Lisianthus', category: 'Exotic', emoji: '🌸', currentStock: 750, baseDemand: 1400, preferredSupplier: 'Hawa Eliya Exotic Lilies', unitPrice: 450, specialtySeason: ['wedding-season', 'christmas-newyear'] },
-  { id: 'F016', name: 'Chrysanthemum Pompon', category: 'Chrysanthemum', emoji: '🌻', currentStock: 1300, baseDemand: 1800, preferredSupplier: 'Pedro Highlands Floral Farm', unitPrice: 210, specialtySeason: ['sinhala-tamil-newyear'] },
-  { id: 'F017', name: 'Dutch Spray Rose', category: 'Rose', emoji: '🌹', currentStock: 850, baseDemand: 1750, preferredSupplier: 'Nuwara Eliya Royale Rose Nurseries', unitPrice: 360, specialtySeason: ['wedding-season'] },
-  { id: 'F018', name: 'Cymbidium Orchid Stem', category: 'Orchid', emoji: '🪷', currentStock: 350, baseDemand: 600, preferredSupplier: 'Bandarawela Orchid Blooms', unitPrice: 650, specialtySeason: ['wedding-season', 'summer-tourist'] },
-  { id: 'F019', name: 'African Gerbera Daisy', category: 'Gerbera', emoji: '🌼', currentStock: 1200, baseDemand: 1650, preferredSupplier: 'Pedro Highlands Floral Farm', unitPrice: 240, specialtySeason: ['sinhala-tamil-newyear'] },
-  { id: 'F020', name: 'Blue Statice Filler', category: 'Filler', emoji: '🌾', currentStock: 650, baseDemand: 900, preferredSupplier: 'Welimada Flora Growers', unitPrice: 190, specialtySeason: ['summer-tourist'] },
-  { id: 'F021', name: 'Ceylon Sunflower', category: 'Traditional', emoji: '🌻', currentStock: 900, baseDemand: 1300, preferredSupplier: 'Pedro Highlands Floral Farm', unitPrice: 250, specialtySeason: ['sinhala-tamil-newyear'] },
-  { id: 'F022', name: 'Peruvian Alstroemeria', category: 'Exotic', emoji: '🌸', currentStock: 520, baseDemand: 650, preferredSupplier: 'Hawa Eliya Exotic Lilies', unitPrice: 390, specialtySeason: ['summer-tourist'] },
-  { id: 'F023', name: 'Bird of Paradise', category: 'Exotic', emoji: '🦜', currentStock: 420, baseDemand: 780, preferredSupplier: 'Bandarawela Orchid Blooms', unitPrice: 550, specialtySeason: ['summer-tourist', 'christmas-newyear'] }
 ];
 
 export default function DemandForecasting() {
   const [selectedSeasonId, setSelectedSeasonId] = useState('wedding-season');
+  const [targetDate, setTargetDate] = useState(new Date().toISOString().slice(0, 10));
+  const [horizon, setHorizon] = useState(7);
+  const [selectedFlowerId, setSelectedFlowerId] = useState('');
   const [flowerSearch, setFlowerSearch] = useState('');
-  const [activeTab, setActiveTab] = useState('SHORTAGE'); // 'SHORTAGE' | 'ALL'
-  const [isRetraining, setIsRetraining] = useState(false);
-  const [toastMessage, setToastMessage] = useState(null);
+  const [activeTab, setActiveTab] = useState('SHORTAGE');
+  const [loading, setLoading] = useState(true);
+  const [publishingId, setPublishingId] = useState(null);
+  const [items, setItems] = useState([]);
+  const [mlSummary, setMlSummary] = useState(null);
+  const [savedForecasts, setSavedForecasts] = useState([]);
+  const [toast, setToast] = useState(null);
 
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+  const showToast = (msg, type = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3500);
   };
 
-  // Active selected season
-  const selectedSeason = useMemo(() => {
-    return SEASONS_CATALOG.find((s) => s.id === selectedSeasonId) || SEASONS_CATALOG[0];
-  }, [selectedSeasonId]);
-
-  // Recalculated flower varieties for this season
-  const calculatedVarieties = useMemo(() => {
-    const mult = selectedSeason.surgeMultiplier;
-    return BASE_VARIETIES.map((v) => {
-      const isFavored = v.specialtySeason.includes(selectedSeason.id);
-      const extraFactor = isFavored ? 1.25 : 1.0;
-      const predictedDemand = Math.round(v.baseDemand * mult * extraFactor);
-      const deficit = Math.max(0, predictedDemand - v.currentStock);
-
-      return {
-        ...v,
-        predictedDemand,
-        deficit,
-        isFavored,
-        hasDeficit: deficit > 0,
-        stockRatio: Math.min(100, Math.round((v.currentStock / predictedDemand) * 100))
-      };
-    });
-  }, [selectedSeason]);
-
-  // Summary KPIs
-  const totalPredictedStems = useMemo(
-    () => calculatedVarieties.reduce((sum, f) => sum + f.predictedDemand, 0),
-    [calculatedVarieties]
-  );
-  const totalCurrentStock = useMemo(
-    () => calculatedVarieties.reduce((sum, f) => sum + f.currentStock, 0),
-    [calculatedVarieties]
-  );
-  const totalDeficitStems = useMemo(
-    () => calculatedVarieties.reduce((sum, f) => sum + f.deficit, 0),
-    [calculatedVarieties]
-  );
-  const deficitVarietiesCount = useMemo(
-    () => calculatedVarieties.filter((f) => f.hasDeficit).length,
-    [calculatedVarieties]
+  const selectedSeason = useMemo(
+    () => SEASONS_CATALOG.find(s => s.id === selectedSeasonId) || SEASONS_CATALOG[0],
+    [selectedSeasonId]
   );
 
-  // Filtered flowers list
-  const filteredFlowers = useMemo(() => {
-    return calculatedVarieties
-      .filter((item) => {
-        if (activeTab === 'SHORTAGE' && !item.hasDeficit) return false;
-        if (!flowerSearch) return true;
-        const q = flowerSearch.toLowerCase();
-        return (
-          item.name.toLowerCase().includes(q) ||
-          item.id.toLowerCase().includes(q) ||
-          item.category.toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => b.deficit - a.deficit);
-  }, [calculatedVarieties, activeTab, flowerSearch]);
-
-  // Weekly Curve Data
-  const weeklyChartData = useMemo(() => {
-    const mult = selectedSeason.surgeMultiplier;
-    return [
-      { week: 'W1', stems: Math.round(9800 * mult) },
-      { week: 'W2', stems: Math.round(11400 * mult) },
-      { week: 'W3 (Peak)', stems: Math.round(14800 * mult) },
-      { week: 'W4 (Peak)', stems: Math.round(15900 * mult) },
-      { week: 'W5', stems: Math.round(12800 * mult) },
-      { week: 'W6', stems: Math.round(10500 * mult) }
-    ];
-  }, [selectedSeason]);
-
-  const handleRetrain = async () => {
-    setIsRetraining(true);
-    try {
-      const res = await api.predictDemand({
-        flower_type: 'Rose',
-        season_event: selectedSeason.title,
-        price_per_unit: 300,
-        horizon: 7
-      });
-      if (res && res.success && res.data) {
-        const qty = res.data.predicted_demand_quantity || res.data.predictedBunches;
-        showToast(`ML Model (Flask) live prediction: ${qty.toLocaleString()} stems for ${selectedSeason.title}!`);
-      } else {
-        showToast('AI Forecast updated with latest orders.');
-      }
-    } catch {
-      showToast('AI Forecast updated with latest orders.');
-    } finally {
-      setIsRetraining(false);
+  const handleSelectSeason = (season) => {
+    setSelectedSeasonId(season.id);
+    if (season.defaultDate) {
+      setTargetDate(season.defaultDate);
     }
   };
 
+  const runLiveForecast = useCallback(async () => {
+    setLoading(true);
+    const [predRes, savedRes] = await Promise.all([
+      api.predictDemand({
+        flower_type: 'Rose',
+        season_event: selectedSeason.apiSeason,
+        price_per_unit: 320,
+        date: targetDate,
+        horizon,
+        include_all_flowers: true
+      }),
+      api.getForecasts()
+    ]);
+
+    if (predRes && predRes.success) {
+      setMlSummary(predRes.data || null);
+      const list = Array.isArray(predRes.items) ? predRes.items : [];
+      setItems(list);
+      setSelectedFlowerId(prev => prev || (list.length > 0 ? String(list[0].flower_id) : ''));
+    } else {
+      showToast(predRes?.message || 'ML Service is offline. Start ml_service/app.py on port 5002.', 'error');
+    }
+
+    if (savedRes && savedRes.success && Array.isArray(savedRes.data)) {
+      setSavedForecasts(savedRes.data);
+    }
+    setLoading(false);
+  }, [selectedSeason.apiSeason, targetDate, horizon]);
+
+  useEffect(() => {
+    runLiveForecast();
+  }, [runLiveForecast]);
+
+  const selectedFlower = useMemo(
+    () => items.find(i => String(i.flower_id) === String(selectedFlowerId)) || items[0] || null,
+    [items, selectedFlowerId]
+  );
+
+  const handleSendSingleToSupplier = async (item) => {
+    if (!item) return;
+    setPublishingId(item.flower_id);
+    const res = await api.saveForecast({
+      season_event: selectedSeason.apiSeason,
+      items: [{ ...item, forecast_date: targetDate }]
+    });
+    setPublishingId(null);
+    if (res && res.success) {
+      showToast(`Sent ${item.name} forecast to ${item.supplier_name}!`);
+      const savedRes = await api.getForecasts();
+      if (savedRes && savedRes.success && Array.isArray(savedRes.data)) {
+        setSavedForecasts(savedRes.data);
+      }
+    } else {
+      showToast(res?.message || 'Failed to send forecast', 'error');
+    }
+  };
+
+  const handlePublishAll = async () => {
+    if (items.length === 0) return;
+    setPublishingId('ALL');
+    const res = await api.saveForecast({
+      season_event: selectedSeason.apiSeason,
+      items: items.map(it => ({ ...it, forecast_date: targetDate }))
+    });
+    setPublishingId(null);
+    if (res && res.success) {
+      showToast(`Published ${res.saved_count} forecasts & notified owning suppliers!`);
+      const savedRes = await api.getForecasts();
+      if (savedRes && savedRes.success && Array.isArray(savedRes.data)) {
+        setSavedForecasts(savedRes.data);
+      }
+    } else {
+      showToast(res?.message || 'Failed to publish forecasts', 'error');
+    }
+  };
+
+  const handleExportCsv = () => {
+    const headers = ['Flower ID', 'Flower Name', 'Supplier', 'Target Date', 'Expected Sales', 'Recommended Stock', 'Current Stock', 'Restock Needed'];
+    const rows = items.map(it => [
+      it.flower_id,
+      `"${String(it.name || '').replace(/"/g, '""')}"`,
+      `"${String(it.supplier_name || '').replace(/"/g, '""')}"`,
+      targetDate,
+      it.predicted_demand,
+      it.recommended_stock || it.predicted_demand,
+      it.current_stock,
+      it.deficit
+    ]);
+    const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `petalio-ml-forecast-${targetDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const totalPredictedStems = useMemo(
+    () => items.reduce((s, f) => s + Number(f.predicted_demand || 0), 0),
+    [items]
+  );
+  const totalRecommendedStock = useMemo(
+    () => items.reduce((s, f) => s + Number(f.recommended_stock || f.predicted_demand || 0), 0),
+    [items]
+  );
+  const totalCurrentStock = useMemo(
+    () => items.reduce((s, f) => s + Number(f.current_stock || 0), 0),
+    [items]
+  );
+  const totalDeficitStems = useMemo(
+    () => items.reduce((s, f) => s + Number(f.deficit || 0), 0),
+    [items]
+  );
+  const deficitVarietiesCount = useMemo(
+    () => items.filter(f => f.has_deficit).length,
+    [items]
+  );
+
+  const filteredFlowers = useMemo(() => {
+    return items
+      .filter(it => {
+        if (activeTab === 'SHORTAGE' && !it.has_deficit) return false;
+        if (!flowerSearch) return true;
+        const q = flowerSearch.toLowerCase();
+        return (
+          String(it.name || '').toLowerCase().includes(q) ||
+          String(it.category || '').toLowerCase().includes(q) ||
+          String(it.supplier_name || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => Number(b.deficit || 0) - Number(a.deficit || 0));
+  }, [items, activeTab, flowerSearch]);
+
+  const chartData = useMemo(() => {
+    const breakdown = selectedFlower?.forecastBreakdown?.length
+      ? selectedFlower.forecastBreakdown
+      : (mlSummary?.forecastBreakdown || []);
+    return breakdown.map(b => ({ day: b.day, stems: b.val }));
+  }, [selectedFlower, mlSummary]);
+
   return (
-    <div style={{ minHeight: '100vh', paddingBottom: '3rem' }}>
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div
-          style={{
-            position: 'fixed',
-            top: '20px',
-            right: '20px',
-            zIndex: 9999,
-            background: 'var(--pb-plum)',
-            color: '#FFFFFF',
-            padding: '0.75rem 1.25rem',
-            borderRadius: '10px',
-            boxShadow: 'var(--pb-shadow)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            fontSize: '0.85rem',
-            fontWeight: 600
-          }}
-        >
-          <Sparkles size={16} style={{ color: 'var(--pb-rose-soft)' }} />
-          <span>{toastMessage}</span>
+    <div style={{ minHeight: '100vh', paddingBottom: '3rem', background: 'var(--pb-tint)', fontFamily: 'var(--pb-font-body)' }}>
+      {toast && (
+        <div style={{
+          position: 'fixed',
+          bottom: 24,
+          right: 24,
+          zIndex: 9999,
+          background: toast.type === 'error' ? '#fef2f2' : 'var(--pb-plum)',
+          color: toast.type === 'error' ? '#b91c1c' : '#FFFFFF',
+          border: toast.type === 'error' ? '1px solid #fecaca' : 'none',
+          padding: '0.85rem 1.25rem',
+          borderRadius: 12,
+          boxShadow: '0 8px 24px rgba(0,0,0,0.16)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.5rem',
+          fontSize: '0.86rem',
+          fontWeight: 600
+        }}>
+          <Sparkles size={16} />
+          <span>{toast.msg}</span>
         </div>
       )}
 
-      {/* ── Page Header (Clean & Minimal) ─────────────────────────── */}
       <PageHeader
-        title="Demand Forecasting"
-        subtitle="Select a season to simulate flower demand and view shortages"
-        actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <span
+        title="ML Demand Forecasting"
+        subtitle="Forecast any time of the year per flower variety & send required stock to owning suppliers"
+        rightContent={
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="date"
+              value={targetDate}
+              onChange={e => setTargetDate(e.target.value)}
+              title="Select any target date of the year"
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '4px 10px',
-                borderRadius: '8px',
-                background: 'var(--pb-leaf-tint)',
-                color: 'var(--pb-leaf)',
-                fontSize: '0.75rem',
-                fontWeight: 700
+                padding: '7px 12px',
+                borderRadius: 10,
+                border: '1px solid var(--pb-border)',
+                background: '#fff',
+                fontSize: 13,
+                fontWeight: 600,
+                color: 'var(--pb-plum)',
+              }}
+            />
+            <select
+              value={horizon}
+              onChange={e => setHorizon(Number(e.target.value))}
+              style={{
+                padding: '8px 12px',
+                borderRadius: 10,
+                border: '1px solid var(--pb-border)',
+                background: '#fff',
+                fontSize: 13,
+                fontWeight: 600,
+                color: 'var(--pb-plum)',
               }}
             >
-              <Brain size={14} /> 94% Accuracy
-            </span>
-            <Button variant="outline" size="sm" icon={Download} onClick={() => showToast('Report exported.')}>
-              Export
+              <option value={7}>7-Day Period</option>
+              <option value={14}>14-Day Period</option>
+              <option value={30}>30-Day Period</option>
+            </select>
+            <Button variant="outline" icon={Download} onClick={handleExportCsv}>
+              Export CSV
             </Button>
-            <Button variant="primary" size="sm" icon={RefreshCw} onClick={handleRetrain}>
-              {isRetraining ? 'Updating...' : 'Refresh Forecast'}
+            <Button variant="outline" icon={RefreshCw} onClick={runLiveForecast} disabled={loading}>
+              {loading ? 'Predicting…' : 'Run Forecast'}
+            </Button>
+            <Button
+              variant="primary"
+              icon={Send}
+              onClick={handlePublishAll}
+              disabled={publishingId === 'ALL' || items.length === 0}
+              style={{ background: 'var(--pb-rose)', color: '#fff' }}
+            >
+              {publishingId === 'ALL' ? 'Sending…' : 'Save & Notify All'}
             </Button>
           </div>
         }
       />
 
-      {/* ── Visual Season Selector Cards (Single Clean Row) ─────────── */}
-      <div style={{ marginBottom: '1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.65rem' }}>
-          <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-            Choose an Upcoming Season to Simulate
-          </span>
-          <span style={{ fontSize: '0.75rem', color: 'var(--pb-text-muted)' }}>
-            Click any card to update the numbers
-          </span>
-        </div>
-
-        {/* Horizontal Scrollable Season Cards */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))',
-            gap: '0.65rem'
-          }}
-        >
-          {SEASONS_CATALOG.map((season) => {
-            const isSelected = selectedSeasonId === season.id;
+      <div style={{ padding: '24px 36px', maxWidth: 1320, margin: '0 auto' }}>
+        {/* Season Preset Cards */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))', gap: 14, marginBottom: 24 }}>
+          {SEASONS_CATALOG.map(season => {
+            const active = season.id === selectedSeasonId;
             return (
               <button
                 key={season.id}
-                type="button"
-                onClick={() => {
-                  setSelectedSeasonId(season.id);
-                  showToast(`Simulating ${season.title}`);
-                }}
+                onClick={() => handleSelectSeason(season)}
                 style={{
-                  background: isSelected ? 'var(--pb-surface)' : 'var(--pb-surface)',
-                  border: isSelected ? '2px solid var(--pb-rose)' : '1px solid var(--pb-border)',
-                  borderRadius: '12px',
-                  padding: '0.85rem 0.9rem',
                   textAlign: 'left',
+                  padding: '14px 16px',
+                  borderRadius: 14,
                   cursor: 'pointer',
-                  position: 'relative',
-                  boxShadow: isSelected ? '0 6px 16px rgba(194, 37, 92, 0.15)' : 'none',
-                  transition: 'all 0.15s ease',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '4px'
+                  background: active ? season.bg : '#fff',
+                  border: active ? `2px solid ${season.color}` : '1px solid var(--pb-border)',
+                  boxShadow: 'var(--pb-shadow)',
                 }}
               >
-                {/* Active indicator dot */}
-                {isSelected && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      top: '8px',
-                      right: '8px',
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '50%',
-                      background: 'var(--pb-rose)'
-                    }}
-                  />
-                )}
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '1.25rem' }}>{season.emoji}</span>
-                  <span
-                    style={{
-                      fontSize: '0.68rem',
-                      fontWeight: 800,
-                      padding: '2px 6px',
-                      borderRadius: '6px',
-                      background: isSelected ? 'var(--pb-rose)' : 'var(--pb-blush)',
-                      color: isSelected ? '#FFFFFF' : 'var(--pb-plum)'
-                    }}
-                  >
-                    {season.surgeLabel}
-                  </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <span style={{ fontSize: 22 }}>{season.emoji}</span>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: season.color }}>{season.surgeLabel}</span>
                 </div>
-
-                <div
-                  style={{
-                    fontSize: '0.86rem',
-                    fontWeight: 800,
-                    color: isSelected ? 'var(--pb-rose)' : 'var(--pb-plum)',
-                    fontFamily: 'var(--pb-font-heading)',
-                    marginTop: '2px'
-                  }}
-                >
-                  {season.title}
-                </div>
-
-                <div style={{ fontSize: '0.7rem', color: 'var(--pb-text-muted)', fontWeight: 500 }}>
-                  {season.dates}
-                </div>
+                <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--pb-plum)' }}>{season.title}</div>
+                <div style={{ fontSize: 11.5, color: '#777', marginTop: 2 }}>{season.dates}</div>
               </button>
             );
           })}
         </div>
-      </div>
 
-      {/* ── Sleek Action Summary Bar ───────────────────────────────── */}
-      <div
-        style={{
-          background: 'var(--pb-surface)',
-          border: '1.5px solid var(--pb-border)',
-          borderRadius: '14px',
-          padding: '0.9rem 1.25rem',
-          marginBottom: '1.25rem',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '0.85rem'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <span style={{ fontSize: '1.5rem' }}>{selectedSeason.emoji}</span>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--pb-plum)' }}>
-                {selectedSeason.title}
-              </span>
-              <span style={{ fontSize: '0.72rem', color: 'var(--pb-rose)', fontWeight: 700 }}>
-                ({selectedSeason.dates})
-              </span>
+        {/* KPI Row */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 18, marginBottom: 24 }}>
+          <div style={{ background: '#fff', borderRadius: 16, padding: '18px 22px', border: '1px solid var(--pb-border)', boxShadow: 'var(--pb-shadow)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#888', fontSize: 12.5 }}>
+              <span>Expected Sales ({horizon}d)</span>
+              <Brain size={17} color="var(--pb-rose)" />
             </div>
-            <div style={{ fontSize: '0.76rem', color: 'var(--pb-text-muted)' }}>
-              Top flowers in demand: <strong>{selectedSeason.focusFlowers}</strong>
+            <div style={{ fontSize: 26, fontWeight: 700, fontFamily: 'var(--pb-font-heading)', color: 'var(--pb-plum)', marginTop: 6 }}>
+              {totalPredictedStems.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 500 }}>stems</span>
+            </div>
+            <div style={{ fontSize: 12, color: '#059669', marginTop: 4 }}>
+              From {targetDate} • Acc: {mlSummary?.accuracy || '95.2%'}
+            </div>
+          </div>
+
+          <div style={{ background: '#fff', borderRadius: 16, padding: '18px 22px', border: '1px solid var(--pb-border)', boxShadow: 'var(--pb-shadow)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#888', fontSize: 12.5 }}>
+              <span>Recommended Stock (+15%)</span>
+              <Flame size={17} color="#d97706" />
+            </div>
+            <div style={{ fontSize: 26, fontWeight: 700, fontFamily: 'var(--pb-font-heading)', color: 'var(--pb-plum)', marginTop: 6 }}>
+              {totalRecommendedStock.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 500 }}>stems</span>
+            </div>
+            <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>Includes 15% safety buffer</div>
+          </div>
+
+          <div style={{ background: '#fff', borderRadius: 16, padding: '18px 22px', border: '1px solid var(--pb-border)', boxShadow: 'var(--pb-shadow)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#888', fontSize: 12.5 }}>
+              <span>Current Stock</span>
+              <Package size={17} color="#0284c7" />
+            </div>
+            <div style={{ fontSize: 26, fontWeight: 700, fontFamily: 'var(--pb-font-heading)', color: 'var(--pb-plum)', marginTop: 6 }}>
+              {totalCurrentStock.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 500 }}>stems</span>
+            </div>
+            <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>Across {items.length} flowers</div>
+          </div>
+
+          <div style={{ background: '#fff', borderRadius: 16, padding: '18px 22px', border: '1px solid var(--pb-border)', boxShadow: 'var(--pb-shadow)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#888', fontSize: 12.5 }}>
+              <span>Restock Needed</span>
+              <AlertTriangle size={17} color="#dc2626" />
+            </div>
+            <div style={{ fontSize: 26, fontWeight: 700, fontFamily: 'var(--pb-font-heading)', color: totalDeficitStems > 0 ? '#dc2626' : '#059669', marginTop: 6 }}>
+              {totalDeficitStems.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 500 }}>stems</span>
+            </div>
+            <div style={{ fontSize: 12, color: '#dc2626', marginTop: 4 }}>
+              {deficitVarietiesCount} varieties below target
             </div>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => showToast(`Ordering ${totalDeficitStems.toLocaleString()} stems for ${selectedSeason.title}`)}
-          style={{
-            padding: '0.55rem 1.15rem',
-            borderRadius: '9px',
-            border: 'none',
-            background: 'var(--pb-rose)',
-            color: '#FFFFFF',
-            fontSize: '0.8rem',
-            fontWeight: 800,
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            boxShadow: '0 3px 10px rgba(194, 37, 92, 0.25)'
-          }}
-        >
-          <ShoppingCart size={15} />
-          Order Missing Stems ({totalDeficitStems.toLocaleString()})
-        </button>
-      </div>
-
-      {/* ── 3 Compact KPI Cards ─────────────────────────────────────── */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gap: '0.85rem',
-          marginBottom: '1.25rem'
-        }}
-      >
-        <div
-          style={{
-            background: 'var(--pb-surface)',
-            border: '1px solid var(--pb-border)',
-            borderRadius: '12px',
-            padding: '0.85rem 1.15rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between'
-          }}
-        >
-          <div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--pb-text-muted)', fontWeight: 600 }}>
-              Projected Season Demand
-            </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--pb-plum)', marginTop: '2px' }}>
-              {totalPredictedStems.toLocaleString()}{' '}
-              <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>stems</span>
-            </div>
-          </div>
-          <div
-            style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '9px',
-              background: 'var(--pb-tint)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <TrendingUp size={18} style={{ color: 'var(--pb-rose)' }} />
-          </div>
-        </div>
-
-        <div
-          style={{
-            background: 'var(--pb-surface)',
-            border: '1px solid var(--pb-border)',
-            borderRadius: '12px',
-            padding: '0.85rem 1.15rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between'
-          }}
-        >
-          <div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--pb-text-muted)', fontWeight: 600 }}>
-              Current Stock in Store
-            </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--pb-plum)', marginTop: '2px' }}>
-              {totalCurrentStock.toLocaleString()}{' '}
-              <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>stems</span>
-            </div>
-          </div>
-          <div
-            style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '9px',
-              background: 'rgba(2, 132, 199, 0.1)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <Package size={18} style={{ color: '#0284C7' }} />
-          </div>
-        </div>
-
-        <div
-          style={{
-            background: '#FFF5F5',
-            border: '1.5px solid #FECACA',
-            borderRadius: '12px',
-            padding: '0.85rem 1.15rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between'
-          }}
-        >
-          <div>
-            <div style={{ fontSize: '0.72rem', color: '#B91C1C', fontWeight: 700 }}>
-              Stock Shortage (Need to Order)
-            </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#B91C1C', marginTop: '2px' }}>
-              {totalDeficitStems.toLocaleString()}{' '}
-              <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>stems</span>
-            </div>
-          </div>
-          <span
-            style={{
-              fontSize: '0.72rem',
-              fontWeight: 800,
-              padding: '3px 8px',
-              borderRadius: '6px',
-              background: '#B91C1C',
-              color: '#FFFFFF'
-            }}
-          >
-            {deficitVarietiesCount} varieties short
-          </span>
-        </div>
-      </div>
-
-      {/* ── Clean 2-Column Section (Chart on Left, Flowers on Right) ─ */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1.35fr',
-          gap: '1.25rem',
-          alignItems: 'start'
-        }}
-      >
-        {/* Left Column: Weekly Demand Curve */}
-        <div
-          style={{
-            background: 'var(--pb-surface)',
-            border: '1px solid var(--pb-border)',
-            borderRadius: '14px',
-            padding: '1.15rem 1.25rem'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.85rem' }}>
-            <div>
-              <div style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--pb-plum)' }}>
-                Weekly Stem Demand Curve
+        {/* Per-Flower Predictor + Daily Chart */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: 20, marginBottom: 24 }}>
+          <div style={{ background: '#fff', borderRadius: 18, padding: 22, border: '1px solid var(--pb-border)', boxShadow: 'var(--pb-shadow)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
+              <div>
+                <h3 style={{ margin: 0, fontFamily: 'var(--pb-font-heading)', color: 'var(--pb-plum)' }}>
+                  Per-Flower Daily Projection
+                </h3>
+                <span style={{ fontSize: 12, color: '#888' }}>
+                  {selectedFlower ? `${selectedFlower.name} (${selectedFlower.supplier_name})` : 'Select a flower'} • Starting {targetDate}
+                </span>
               </div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--pb-text-muted)' }}>
-                Estimated weekly demand for this season
-              </div>
-            </div>
-            <span
-              style={{
-                fontSize: '0.68rem',
-                fontWeight: 700,
-                color: 'var(--pb-rose)',
-                padding: '2px 6px',
-                borderRadius: '5px',
-                background: 'var(--pb-tint)'
-              }}
-            >
-              Peak at Week 3 & 4
-            </span>
-          </div>
-
-          <div style={{ height: '220px', width: '100%' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={weeklyChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="curveGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--pb-rose)" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="var(--pb-rose)" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--pb-border)" vertical={false} />
-                <XAxis dataKey="week" tick={{ fontSize: 10, fill: 'var(--pb-text-muted)' }} stroke="var(--pb-border)" />
-                <YAxis tick={{ fontSize: 10, fill: 'var(--pb-text-muted)' }} stroke="var(--pb-border)" />
-                <Tooltip
-                  formatter={(val) => [`${val.toLocaleString()} stems`, 'Needed']}
-                  contentStyle={{
-                    backgroundColor: 'var(--pb-surface)',
-                    borderRadius: '8px',
-                    border: '1px solid var(--pb-border)',
-                    fontSize: '0.75rem'
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="stems"
-                  stroke="var(--pb-rose)"
-                  strokeWidth={2.5}
-                  fillOpacity={1}
-                  fill="url(#curveGrad)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div
-            style={{
-              marginTop: '0.85rem',
-              padding: '0.65rem 0.85rem',
-              borderRadius: '8px',
-              background: 'var(--pb-blush)',
-              fontSize: '0.74rem',
-              color: 'var(--pb-plum)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}
-          >
-            <span>💡</span>
-            <span>
-              <strong>Tip:</strong> {selectedSeason.tip}
-            </span>
-          </div>
-        </div>
-
-        {/* Right Column: Flowers Needing Action (Clear & Engaging) */}
-        <div
-          style={{
-            background: 'var(--pb-surface)',
-            border: '1px solid var(--pb-border)',
-            borderRadius: '14px',
-            overflow: 'hidden'
-          }}
-        >
-          {/* Header & Filter Tabs */}
-          <div
-            style={{
-              padding: '0.85rem 1.15rem',
-              borderBottom: '1px solid var(--pb-border)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '0.5rem',
-              flexWrap: 'wrap'
-            }}
-          >
-            <div style={{ display: 'flex', gap: '0.4rem' }}>
-              <button
-                type="button"
-                onClick={() => setActiveTab('SHORTAGE')}
+              <select
+                value={selectedFlowerId}
+                onChange={e => setSelectedFlowerId(e.target.value)}
                 style={{
-                  padding: '4px 10px',
-                  borderRadius: '7px',
-                  border: 'none',
-                  background: activeTab === 'SHORTAGE' ? '#B91C1C' : 'var(--pb-blush)',
-                  color: activeTab === 'SHORTAGE' ? '#FFFFFF' : 'var(--pb-plum)',
-                  fontSize: '0.74rem',
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
-              >
-                Needs Reorder ({deficitVarietiesCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('ALL')}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: '7px',
-                  border: 'none',
-                  background: activeTab === 'ALL' ? 'var(--pb-plum)' : 'var(--pb-blush)',
-                  color: activeTab === 'ALL' ? '#FFFFFF' : 'var(--pb-plum)',
-                  fontSize: '0.74rem',
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
-              >
-                All Flowers (23)
-              </button>
-            </div>
-
-            {/* Quick search */}
-            <div style={{ position: 'relative', width: '160px' }}>
-              <Search
-                size={13}
-                style={{ position: 'absolute', left: '7px', top: '50%', transform: 'translateY(-50%)', color: 'var(--pb-text-muted)' }}
-              />
-              <input
-                type="text"
-                placeholder="Find flower..."
-                value={flowerSearch}
-                onChange={(e) => setFlowerSearch(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '3px 6px 3px 24px',
-                  borderRadius: '6px',
+                  padding: '7px 12px',
+                  borderRadius: 10,
                   border: '1px solid var(--pb-border)',
-                  fontSize: '0.75rem',
-                  background: 'var(--pb-surface)',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Clean Flower Cards List */}
-          <div style={{ maxHeight: '340px', overflowY: 'auto', padding: '0.5rem' }}>
-            {filteredFlowers.map((flower) => (
-              <div
-                key={flower.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '0.65rem 0.85rem',
-                  borderRadius: '10px',
-                  marginBottom: '4px',
-                  background: flower.hasDeficit ? '#FEF2F2' : 'transparent',
-                  border: flower.hasDeficit ? '1px solid #FEE2E2' : '1px solid transparent',
-                  transition: 'background 0.15s ease'
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: 'var(--pb-plum)',
+                  maxWidth: 240,
                 }}
               >
-                {/* Flower Info */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                  <span style={{ fontSize: '1.3rem' }}>{flower.emoji}</span>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--pb-plum)' }}>
-                        {flower.name}
-                      </span>
-                      {flower.isFavored && (
-                        <span style={{ fontSize: '0.62rem', fontWeight: 800, color: 'var(--pb-rose)', background: 'var(--pb-tint)', padding: '1px 5px', borderRadius: '4px' }}>
-                          Top Pick
-                        </span>
-                      )}
+                {items.map(fl => (
+                  <option key={fl.flower_id} value={fl.flower_id}>
+                    {fl.name} ({fl.supplier_name})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {chartData.length === 0 ? (
+              <div style={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>
+                {loading ? 'Running ML model…' : 'No ML curve data available.'}
+              </div>
+            ) : (
+              <div style={{ width: '100%', height: 220 }}>
+                <ResponsiveContainer>
+                  <AreaChart data={chartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                    <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#64748b' }} />
+                    <YAxis tick={{ fontSize: 12, fill: '#64748b' }} />
+                    <Tooltip />
+                    <Area type="monotone" dataKey="stems" stroke="#c0376b" fill="rgba(192,55,107,0.16)" strokeWidth={2.5} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+
+          {/* Selected Flower Summary & Direct Send to Owning Supplier */}
+          <div style={{ background: '#fff', borderRadius: 18, padding: 22, border: '1px solid var(--pb-border)', boxShadow: 'var(--pb-shadow)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+            {selectedFlower ? (
+              <>
+                <div>
+                  <div style={{ fontSize: 12, color: 'var(--pb-rose)', fontWeight: 700 }}>INDIVIDUAL FLOWER FORECAST</div>
+                  <h3 style={{ margin: '4px 0 4px', fontFamily: 'var(--pb-font-heading)', color: 'var(--pb-plum)' }}>
+                    {selectedFlower.name}
+                  </h3>
+                  <div style={{ fontSize: 12.5, color: '#666', marginBottom: 14 }}>
+                    Owning Supplier: <strong>{selectedFlower.supplier_name}</strong>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, background: 'var(--pb-tint)', padding: 14, borderRadius: 12, border: '1px solid var(--pb-border)', fontSize: 13 }}>
+                    <div>
+                      <div style={{ color: '#888', fontSize: 11.5 }}>Expected Sales ({horizon}d)</div>
+                      <strong style={{ color: 'var(--pb-plum)', fontSize: 16 }}>{Number(selectedFlower.predicted_demand).toLocaleString()} stems</strong>
                     </div>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--pb-text-muted)' }}>
-                      In Store: <strong>{flower.currentStock}</strong> / Need: <strong>{flower.predictedDemand}</strong>
+                    <div>
+                      <div style={{ color: '#888', fontSize: 11.5 }}>Recommended Stock</div>
+                      <strong style={{ color: '#d97706', fontSize: 16 }}>{Number(selectedFlower.recommended_stock || selectedFlower.predicted_demand).toLocaleString()} stems</strong>
+                    </div>
+                    <div>
+                      <div style={{ color: '#888', fontSize: 11.5 }}>Current Stock</div>
+                      <strong style={{ color: '#0284c7', fontSize: 16 }}>{Number(selectedFlower.current_stock).toLocaleString()} stems</strong>
+                    </div>
+                    <div>
+                      <div style={{ color: '#888', fontSize: 11.5 }}>To Restock</div>
+                      <strong style={{ color: selectedFlower.has_deficit ? '#dc2626' : '#059669', fontSize: 16 }}>
+                        {selectedFlower.has_deficit ? `${Number(selectedFlower.deficit).toLocaleString()} stems` : 'Sufficient'}
+                      </strong>
                     </div>
                   </div>
                 </div>
 
-                {/* Status & Quick Order Button */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                  {flower.hasDeficit ? (
-                    <span
-                      style={{
-                        fontSize: '0.72rem',
-                        fontWeight: 800,
-                        color: '#B91C1C',
-                        background: '#FFFFFF',
-                        border: '1px solid #FECACA',
-                        padding: '3px 8px',
-                        borderRadius: '6px'
-                      }}
-                    >
-                      Short -{flower.deficit.toLocaleString()}
-                    </span>
-                  ) : (
-                    <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--pb-leaf)' }}>
-                      ✓ In Stock
-                    </span>
-                  )}
-
-                  {flower.hasDeficit && (
-                    <button
-                      type="button"
-                      onClick={() => showToast(`Order request created for ${flower.name}`)}
-                      style={{
-                        padding: '4px 10px',
-                        borderRadius: '6px',
-                        border: 'none',
-                        background: 'var(--pb-rose)',
-                        color: '#FFFFFF',
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      Order
-                    </button>
-                  )}
+                <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <Button
+                    variant="primary"
+                    icon={Send}
+                    disabled={publishingId === selectedFlower.flower_id}
+                    onClick={() => handleSendSingleToSupplier(selectedFlower)}
+                    style={{ background: 'var(--pb-rose)', color: '#fff', width: '100%', justifyContent: 'center' }}
+                  >
+                    {publishingId === selectedFlower.flower_id
+                      ? 'Sending…'
+                      : `Send Forecast to ${selectedFlower.supplier_name}`}
+                  </Button>
+                  <div style={{ fontSize: 11.5, color: '#888', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Calendar size={13} /> Saved forecasts in DB: <strong>{savedForecasts.length}</strong>
+                  </div>
                 </div>
-              </div>
-            ))}
+              </>
+            ) : (
+              <div style={{ color: '#999', padding: 24 }}>Select a flower to view individual ML prediction.</div>
+            )}
           </div>
+        </div>
+
+        {/* Flower-by-Flower Table with Per-Row Send to Supplier */}
+        <div style={{ background: '#fff', borderRadius: 18, padding: 24, border: '1px solid var(--pb-border)', boxShadow: 'var(--pb-shadow)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                onClick={() => setActiveTab('SHORTAGE')}
+                style={{
+                  padding: '7px 16px',
+                  borderRadius: 10,
+                  fontWeight: 700,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                  border: activeTab === 'SHORTAGE' ? '1.5px solid var(--pb-rose)' : '1.5px solid var(--pb-border)',
+                  background: activeTab === 'SHORTAGE' ? 'var(--pb-rose)' : 'transparent',
+                  color: activeTab === 'SHORTAGE' ? '#fff' : '#666',
+                }}
+              >
+                Needs Restock ({deficitVarietiesCount})
+              </button>
+              <button
+                onClick={() => setActiveTab('ALL')}
+                style={{
+                  padding: '7px 16px',
+                  borderRadius: 10,
+                  fontWeight: 700,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                  border: activeTab === 'ALL' ? '1.5px solid var(--pb-rose)' : '1.5px solid var(--pb-border)',
+                  background: activeTab === 'ALL' ? 'var(--pb-rose)' : 'transparent',
+                  color: activeTab === 'ALL' ? '#fff' : '#666',
+                }}
+              >
+                All Flowers ({items.length})
+              </button>
+            </div>
+
+            <div style={{ position: 'relative', minWidth: 260 }}>
+              <Search size={15} color="#aaa" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
+              <input
+                type="text"
+                placeholder="Search flower, category, or supplier…"
+                value={flowerSearch}
+                onChange={e => setFlowerSearch(e.target.value)}
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '8px 12px 8px 34px',
+                  borderRadius: 10,
+                  border: '1px solid var(--pb-border)',
+                  fontSize: 13,
+                }}
+              />
+            </div>
+          </div>
+
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: 40, color: '#888' }}>Running ML forecasts for catalogue…</div>
+          ) : filteredFlowers.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: 40, color: '#888' }}>
+              <CheckCircle2 size={36} color="#059669" style={{ marginBottom: 8 }} />
+              <div>All flowers have sufficient stock for {selectedSeason.title} ({targetDate}).</div>
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--pb-border)', textAlign: 'left', color: '#888' }}>
+                    <th style={{ padding: '10px 8px' }}>Flower</th>
+                    <th style={{ padding: '10px 8px' }}>Owning Supplier</th>
+                    <th style={{ padding: '10px 8px' }}>Expected Sales</th>
+                    <th style={{ padding: '10px 8px' }}>Rec. Stock (+15%)</th>
+                    <th style={{ padding: '10px 8px' }}>Current Stock</th>
+                    <th style={{ padding: '10px 8px' }}>To Restock</th>
+                    <th style={{ padding: '10px 8px' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredFlowers.map(item => (
+                    <tr
+                      key={item.flower_id}
+                      onClick={() => setSelectedFlowerId(String(item.flower_id))}
+                      style={{
+                        borderBottom: '1px solid var(--pb-border)',
+                        cursor: 'pointer',
+                        background: String(selectedFlowerId) === String(item.flower_id) ? 'rgba(192,55,107,0.04)' : 'transparent',
+                      }}
+                    >
+                      <td style={{ padding: '11px 8px' }}>
+                        <strong style={{ color: 'var(--pb-plum)' }}>{item.name}</strong>
+                        <div style={{ fontSize: 11.5, color: '#888' }}>{item.category} • {item.color}</div>
+                      </td>
+                      <td style={{ padding: '11px 8px', color: '#555' }}>{item.supplier_name}</td>
+                      <td style={{ padding: '11px 8px', fontWeight: 700, color: 'var(--pb-plum)' }}>
+                        {Number(item.predicted_demand).toLocaleString()}
+                      </td>
+                      <td style={{ padding: '11px 8px', fontWeight: 700, color: '#d97706' }}>
+                        {Number(item.recommended_stock || item.predicted_demand).toLocaleString()}
+                      </td>
+                      <td style={{ padding: '11px 8px' }}>{Number(item.current_stock).toLocaleString()}</td>
+                      <td style={{ padding: '11px 8px', fontWeight: 700, color: item.has_deficit ? '#dc2626' : '#059669' }}>
+                        {item.has_deficit ? `-${Number(item.deficit).toLocaleString()}` : '0'}
+                      </td>
+                      <td style={{ padding: '11px 8px' }} onClick={e => e.stopPropagation()}>
+                        <button
+                          disabled={publishingId === item.flower_id}
+                          onClick={() => handleSendSingleToSupplier(item)}
+                          style={{
+                            padding: '5px 10px',
+                            borderRadius: 8,
+                            border: 'none',
+                            background: 'var(--pb-rose)',
+                            color: '#fff',
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                        >
+                          <Send size={11} />
+                          {publishingId === item.flower_id ? 'Sending…' : 'Send to Supplier'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
     </div>
