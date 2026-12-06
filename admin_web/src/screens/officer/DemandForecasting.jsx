@@ -108,6 +108,8 @@ export default function DemandForecasting() {
   const [flowerSearch, setFlowerSearch] = useState('');
   const [activeTab, setActiveTab] = useState('SHORTAGE');
   const [loading, setLoading] = useState(true);
+  const [retraining, setRetraining] = useState(false);
+  const [creatingPoId, setCreatingPoId] = useState(null);
   const [publishingId, setPublishingId] = useState(null);
   const [items, setItems] = useState([]);
   const [mlSummary, setMlSummary] = useState(null);
@@ -204,6 +206,41 @@ export default function DemandForecasting() {
       }
     } else {
       showToast(res?.message || 'Failed to publish forecasts', 'error');
+    }
+  };
+
+  const handleRetrainModel = async () => {
+    setRetraining(true);
+    const res = await api.retrainForecastModel();
+    setRetraining(false);
+    if (res && res.success) {
+      showToast(res.message || 'ML model retrained with live DB orders!');
+      runLiveForecast();
+    } else {
+      showToast(res?.message || 'Failed to retrain ML model', 'error');
+    }
+  };
+
+  const handleCreatePurchaseOrder = async (item) => {
+    if (!item || !item.supplier_id) {
+      showToast('No owning supplier assigned to this flower.', 'error');
+      return;
+    }
+    const orderQty = Math.max(1, Number(item.deficit || item.recommended_stock || item.predicted_demand || 50));
+    setCreatingPoId(item.flower_id);
+    const res = await api.createPurchaseOrder({
+      flower_id: item.flower_id,
+      flower_name: item.name,
+      supplier_id: item.supplier_id,
+      quantity: orderQty,
+      unit_price: item.unit_price,
+      season_event: selectedSeason.apiSeason
+    });
+    setCreatingPoId(null);
+    if (res && res.success) {
+      showToast(res.message || `Purchase Order #PO-${res.place_order_id} created for ${item.supplier_name}!`);
+    } else {
+      showToast(res?.message || 'Failed to create purchase order', 'error');
     }
   };
 
@@ -337,6 +374,9 @@ export default function DemandForecasting() {
             <Button variant="outline" icon={Download} onClick={handleExportCsv}>
               Export CSV
             </Button>
+            <Button variant="outline" icon={Brain} onClick={handleRetrainModel} disabled={retraining}>
+              {retraining ? 'Retraining…' : 'Retrain ML'}
+            </Button>
             <Button variant="outline" icon={RefreshCw} onClick={runLiveForecast} disabled={loading}>
               {loading ? 'Predicting…' : 'Run Forecast'}
             </Button>
@@ -394,7 +434,7 @@ export default function DemandForecasting() {
               {totalPredictedStems.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 500 }}>stems</span>
             </div>
             <div style={{ fontSize: 12, color: '#059669', marginTop: 4 }}>
-              From {targetDate} • Acc: {mlSummary?.accuracy || '95.2%'}
+              From {targetDate} • Acc: {mlSummary?.accuracy || 'N/A'}
             </div>
           </div>
 
@@ -533,8 +573,29 @@ export default function DemandForecasting() {
                       ? 'Sending…'
                       : `Send Forecast to ${selectedFlower.supplier_name}`}
                   </Button>
-                  <div style={{ fontSize: 11.5, color: '#888', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Calendar size={13} /> Saved forecasts in DB: <strong>{savedForecasts.length}</strong>
+                  {selectedFlower.has_deficit && selectedFlower.supplier_id && (
+                    <Button
+                      variant="outline"
+                      icon={Package}
+                      disabled={creatingPoId === selectedFlower.flower_id}
+                      onClick={() => handleCreatePurchaseOrder(selectedFlower)}
+                      style={{ width: '100%', justifyContent: 'center' }}
+                    >
+                      {creatingPoId === selectedFlower.flower_id
+                        ? 'Creating PO…'
+                        : `Create Purchase Order (${selectedFlower.deficit} stems)`}
+                    </Button>
+                  )}
+                  <div style={{ fontSize: 11.5, color: '#888', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <Calendar size={13} /> Saved forecasts in DB: <strong>{savedForecasts.length}</strong>
+                    </span>
+                    {mlSummary?.accuracy && (
+                      <span>
+                        Model R²: <strong>{mlSummary.accuracy}</strong>
+                        {mlSummary?.metrics?.mae ? ` (MAE ${mlSummary.metrics.mae})` : ''}
+                      </span>
+                    )}
                   </div>
                 </div>
               </>
