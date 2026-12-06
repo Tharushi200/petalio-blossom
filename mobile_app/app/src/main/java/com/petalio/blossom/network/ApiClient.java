@@ -43,16 +43,16 @@ public class ApiClient {
 
     // USB reverse port (127.0.0.1) + Windows Mobile Hotspot (192.168.137.1) + known Wi-Fi/Hotspot hosts
     public static final String DEFAULT_SERVER_IP = "127.0.0.1";
-    public static final String CURRENT_WIFI_IP = "192.168.57.96";
+    public static final String CURRENT_WIFI_IP = "10.32.24.77";
     public static final String HOTSPOT_SERVER_IP = "192.168.137.1";
     public static final String PHONE_HOTSPOT_KNOWN_IP = "192.168.72.181";
     public static final String CAMPUS_WIFI_IP = "192.168.57.13";
     public static final String HOME_WIFI_IP = "192.168.8.183";
-    public static final String DEFAULT_PORT = "5000";
+    public static final String DEFAULT_PORT = "5001";
     public static final String DEFAULT_BASE_URL = "http://" + DEFAULT_SERVER_IP + ":" + DEFAULT_PORT + "/api/";
 
     // Android Emulator loopback alias (if running on emulator instead of physical phone)
-    public static final String EMULATOR_BASE_URL = "http://10.0.2.2:5000/api/";
+    public static final String EMULATOR_BASE_URL = "http://10.0.2.2:5001/api/";
 
     private static Retrofit retrofit = null;
     private static volatile String activeBaseUrl = null;
@@ -228,15 +228,15 @@ public class ApiClient {
                     try {
                         if (winner.get() != null || targetIp.equals(selfIp)) return;
                         try (Socket socket = new Socket()) {
-                            socket.connect(new InetSocketAddress(targetIp, 5000), 320);
+                            socket.connect(new InetSocketAddress(targetIp, 5001), 320);
                         }
-                        String rootUrl = "http://" + targetIp + ":5000/";
+                        String rootUrl = "http://" + targetIp + ":5001/";
                         Request probeReq = new Request.Builder().url(rootUrl).get().build();
                         try (Response resp = client.newCall(probeReq).execute()) {
                             if (resp.isSuccessful() && resp.body() != null) {
                                 String body = resp.body().string();
                                 if (body.contains("Petalio")) {
-                                    if (winner.compareAndSet(null, "http://" + targetIp + ":5000/api/")) {
+                                    if (winner.compareAndSet(null, "http://" + targetIp + ":5001/api/")) {
                                         while (latch.getCount() > 0) latch.countDown();
                                     }
                                 }
