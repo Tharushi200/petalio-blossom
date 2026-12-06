@@ -1,6 +1,7 @@
 import React from 'react';
 
-export default function PageHeader({ title, subtitle, badge, actions, children }) {
+export default function PageHeader({ title, subtitle, badge, actions, rightContent, children }) {
+  const rightNode = actions || rightContent || children;
   return (
     <div className="page-header">
       <div className="page-title-group">
@@ -11,8 +12,8 @@ export default function PageHeader({ title, subtitle, badge, actions, children }
         {subtitle && <p className="page-subtitle">{subtitle}</p>}
       </div>
 
-      {(actions || children) && (
-        <div className="page-actions">{actions || children}</div>
+      {rightNode && (
+        <div className="page-actions">{rightNode}</div>
       )}
     </div>
   );

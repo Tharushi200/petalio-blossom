@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
@@ -24,63 +25,37 @@ import {
   Download,
   Plus
 } from 'lucide-react';
+import { api } from '../../api';
 import PageHeader from '../../components/common/PageHeader';
 import StatCard from '../../components/common/StatCard';
 import DataTable from '../../components/common/DataTable';
 import StatusBadge from '../../components/common/StatusBadge';
 import Button from '../../components/common/Button';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
-import {
-  OFFICER_MONTHLY_SALES,
-  INVENTORY_DISTRIBUTION,
-  OFFICER_RECENT_ORDERS,
-  LOW_STOCK_ALERTS,
-  UPCOMING_DELIVERIES
-} from '../../data/mockData';
 
-// 4 Focused KPI Stat Cards (Clean, consistent, no awkward wraps)
-const OFFICER_STATS_DATA = [
-  {
-    id: 'total_orders',
-    title: 'Total Orders',
-    value: '1,284',
-    change: '+14.6%',
-    isPositive: true,
-    subtext: 'vs last month',
-    icon: ShoppingBag
-  },
-  {
-    id: 'available_stock',
-    title: 'Available Flower Stock',
-    value: '15,420',
-    change: 'In Warehouse',
-    isPositive: true,
-    subtext: 'Fresh stems',
-    icon: Flower2
-  },
-  {
-    id: 'low_stock',
-    title: 'Low Stock Items',
-    value: '4 Varieties',
-    change: 'Action Required',
-    isPositive: false,
-    subtext: 'Below threshold',
-    icon: AlertTriangle
-  },
-  {
-    id: 'total_sales',
-    title: 'Total Revenue',
-    value: 'Rs 6.85M',
-    change: '+16.5%',
-    isPositive: true,
-    subtext: 'Target: Rs 6.2M',
-    icon: TrendingUp
-  }
-];
+const PIE_COLORS = ['#C0376B', '#4D365E', '#D98DA6', '#D97706', '#059669', '#0284C7', '#7C3AED'];
+
+function formatDate(dateStr) {
+  if (!dateStr) return '—';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return String(dateStr);
+  return d.toISOString().split('T')[0];
+}
+
+function formatRevenueShort(val) {
+  const num = Number(val || 0);
+  if (num >= 1000000) return `Rs ${(num / 1000000).toFixed(2)}M`;
+  return `Rs ${Math.round(num).toLocaleString('en-US')}`;
+}
 
 export default function OfficerDashboard() {
-  const [orders, setOrders] = useState(OFFICER_RECENT_ORDERS);
-  const [lowStockList, setLowStockList] = useState(LOW_STOCK_ALERTS);
+  const navigate = useNavigate();
+  const [orders, setOrders] = useState([]);
+  const [deliveries, setDeliveries] = useState([]);
+  const [lowStockList, setLowStockList] = useState([]);
+  const [inventoryItems, setInventoryItems] = useState([]);
+  const [monthlySeries, setMonthlySeries] = useState([]);
+  const [totalRevenue, setTotalRevenue] = useState(0);
   const [selectedLowStock, setSelectedLowStock] = useState(null);
   const [selectedOrderForAction, setSelectedOrderForAction] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
@@ -91,17 +66,177 @@ export default function OfficerDashboard() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const loadDashboardData = useCallback(async () => {
+    const [ordRes, invRes, delRes, ovRes] = await Promise.all([
+      api.getOrders(),
+      api.getInventory(),
+      api.getDeliveries(),
+      api.getAdminOverview()
+    ]);
+
+    const rawOrders = Array.isArray(ordRes?.orders)
+      ? ordRes.orders
+      : (Array.isArray(ordRes?.data) ? ordRes.data : []);
+    const mappedOrders = rawOrders.map((o) => {
+      const itemsList = Array.isArray(o.items) ? o.items : [];
+      const totalQty = itemsList.reduce((sum, it) => sum + Number(it.quantity || 0), 0) || Number(o.total_quantity || o.quantity || 0);
+      const flowerSummary = itemsList.length > 0
+        ? itemsList.map((it) => it.flower_name || it.name).filter(Boolean).join(', ')
+        : (o.flower_name || o.items_summary || 'Cut Flowers');
+      const rawAmt = Number(o.total_amount || 0);
+      return {
+        orderId: o.order_id,
+        id: o.order_code || `ORD-${o.order_id}`,
+        customer: o.customer_name || 'Customer',
+        flower: flowerSummary,
+        quantity: `${totalQty.toLocaleString()} stems`,
+        rawQuantity: totalQty,
+        amount: `Rs ${Math.round(rawAmt).toLocaleString()}`,
+        rawAmount: rawAmt,
+        deliveryDate: formatDate(o.order_date),
+        status: String(o.status || 'PENDING').toUpperCase()
+      };
+    });
+    setOrders(mappedOrders);
+
+    const rawInv = Array.isArray(invRes?.inventory)
+      ? invRes.inventory
+      : (Array.isArray(invRes?.data) ? invRes.data : []);
+    setInventoryItems(rawInv);
+
+    const lowItems = rawInv
+      .filter((item) => {
+        const stock = Number(item.stock_quantity ?? item.stock ?? 0);
+        const threshold = Number(item.reorder_level ?? 50);
+        return stock <= threshold || stock < 50;
+      })
+      .map((item) => {
+        const stock = Number(item.stock_quantity ?? item.stock ?? 0);
+        const threshold = Number(item.reorder_level ?? 50);
+        const deficit = Math.max(50, threshold * 2 - stock);
+        return {
+          id: item.inventory_id || item.flower_id,
+          flowerId: item.flower_id,
+          flower: item.flower_name || item.name || 'Flower',
+          currentStock: stock,
+          currentStems: stock,
+          reorderThreshold: threshold,
+          minThreshold: threshold,
+          deficit,
+          preferredSupplier: item.supplier_name || 'Partner Farm'
+        };
+      });
+    setLowStockList(lowItems);
+
+    const rawDel = Array.isArray(delRes?.deliveries)
+      ? delRes.deliveries
+      : (Array.isArray(delRes?.data) ? delRes.data : []);
+    const mappedDel = rawDel.map((d) => ({
+      id: d.delivery_id || d.order_id,
+      client: d.customer_name || d.order_code || `Order #${d.order_id}`,
+      destination: d.destination_address || d.delivery_city || 'Colombo',
+      driver: d.driver_name || 'Assigned Fleet',
+      eta: formatDate(d.delivery_date || d.created_at),
+      status: String(d.status || 'SCHEDULED').toUpperCase()
+    }));
+    setDeliveries(mappedDel);
+
+    if (ovRes?.success && ovRes?.data) {
+      const fin = ovRes.data.finance || {};
+      setTotalRevenue(Number(fin.total_invoiced || fin.total_paid_revenue || 0));
+      const mSeries = (ovRes.data.monthlySeries || []).map((m) => {
+        const salesM = Number((Number(m.revenue || 0) / 1000000).toFixed(2));
+        return {
+          month: m.month_label,
+          sales: salesM,
+          target: Number((salesM * 0.9 || 0.1).toFixed(2))
+        };
+      });
+      setMonthlySeries(mSeries);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDashboardData();
+  }, [loadDashboardData]);
+
+  const totalStockCount = useMemo(
+    () => inventoryItems.reduce((sum, item) => sum + Number(item.stock_quantity ?? item.stock ?? 0), 0),
+    [inventoryItems]
+  );
+
+  const inventoryDistribution = useMemo(() => {
+    const map = new Map();
+    inventoryItems.forEach((item) => {
+      const cat = item.category || item.flower_name || item.name || 'Other';
+      const qty = Number(item.stock_quantity ?? item.stock ?? 0);
+      map.set(cat, (map.get(cat) || 0) + qty);
+    });
+    return Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([name, value], idx) => ({
+        name,
+        value,
+        color: PIE_COLORS[idx % PIE_COLORS.length]
+      }));
+  }, [inventoryItems]);
+
+  const statsData = useMemo(() => [
+    {
+      id: 'total_orders',
+      title: 'Total Orders',
+      value: orders.length.toLocaleString(),
+      change: `${orders.filter((o) => o.status === 'PENDING').length} pending`,
+      isPositive: true,
+      subtext: 'Live in system',
+      icon: ShoppingBag
+    },
+    {
+      id: 'available_stock',
+      title: 'Available Flower Stock',
+      value: totalStockCount.toLocaleString(),
+      change: 'In Warehouse',
+      isPositive: true,
+      subtext: 'Fresh stems',
+      icon: Flower2
+    },
+    {
+      id: 'low_stock',
+      title: 'Low Stock Items',
+      value: `${lowStockList.length} Varieties`,
+      change: lowStockList.length > 0 ? 'Action Required' : 'Healthy',
+      isPositive: lowStockList.length === 0,
+      subtext: 'Below threshold',
+      icon: AlertTriangle
+    },
+    {
+      id: 'total_sales',
+      title: 'Total Revenue',
+      value: formatRevenueShort(totalRevenue),
+      change: 'Invoiced',
+      isPositive: true,
+      subtext: 'From MySQL invoices',
+      icon: TrendingUp
+    }
+  ], [orders, totalStockCount, lowStockList.length, totalRevenue]);
+
   const handleOrderStock = (item) => {
     setSelectedLowStock(item);
   };
 
-  const handleConfirmOrder = () => {
+  const handleConfirmOrder = async () => {
     if (!selectedLowStock) return;
-    showToast(
-      `Order sent to ${selectedLowStock.preferredSupplier} for ${selectedLowStock.deficit} flowers.`
-    );
-    setLowStockList((prev) => prev.filter((i) => i.id !== selectedLowStock.id));
-    setSelectedLowStock(null);
+    const newStock = Number(selectedLowStock.currentStock || 0) + Number(selectedLowStock.deficit || 0);
+    const res = await api.updateInventory(selectedLowStock.flowerId, newStock, selectedLowStock.reorderThreshold);
+    if (res?.success) {
+      showToast(`Restocked ${selectedLowStock.flower} (+${selectedLowStock.deficit} stems) from ${selectedLowStock.preferredSupplier}.`);
+      setSelectedLowStock(null);
+      loadDashboardData();
+    } else {
+      showToast(res?.message || 'Failed to restock item.');
+      setSelectedLowStock(null);
+    }
   };
 
   const handleDispatchOrder = (order) => {
@@ -125,8 +260,7 @@ export default function OfficerDashboard() {
         minute: '2-digit'
       });
 
-      // 1. Header Banner & Branding (Deep Plum theme)
-      doc.setFillColor(77, 54, 94); // #4D365E (Deep Plum)
+      doc.setFillColor(77, 54, 94);
       doc.rect(0, 0, 210, 28, 'F');
 
       doc.setFont('helvetica', 'bold');
@@ -136,7 +270,7 @@ export default function OfficerDashboard() {
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      doc.setTextColor(217, 141, 166); // #D98DA6 (Dusty Rose)
+      doc.setTextColor(217, 141, 166);
       doc.text('Commercial Floriculture Farm Management System', 14, 18);
       doc.setTextColor(240, 240, 240);
       doc.text('Executive Operations & Sales Report', 14, 23);
@@ -147,13 +281,12 @@ export default function OfficerDashboard() {
       doc.text('Portal: Commercial Operations', 196, 17, { align: 'right' });
       doc.text('Officer: Anuki Perera', 196, 22, { align: 'right' });
 
-      // 2. Section 1: Operations KPI Summary
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(12);
       doc.setTextColor(77, 54, 94);
       doc.text('1. Operations KPI Summary', 14, 38);
 
-      const kpiData = OFFICER_STATS_DATA.map((stat) => [
+      const kpiData = statsData.map((stat) => [
         stat.title,
         stat.value,
         `${stat.change} (${stat.subtext})`
@@ -170,19 +303,18 @@ export default function OfficerDashboard() {
         margin: { left: 14, right: 14 }
       });
 
-      // 3. Section 2: Recent Commercial Orders
       const currentYAfterKpi = (doc.lastAutoTable?.finalY || 80) + 10;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(12);
       doc.setTextColor(77, 54, 94);
       doc.text('2. Recent Commercial Orders', 14, currentYAfterKpi);
 
-      const ordersData = orders.map((o) => [
+      const ordersData = orders.slice(0, 15).map((o) => [
         o.id,
         o.customer,
         o.flower,
-        `${o.quantity} stems`,
-        `Rs. ${Number(o.amount).toLocaleString()}`,
+        o.quantity,
+        o.amount,
         o.status
       ]);
 
@@ -197,7 +329,6 @@ export default function OfficerDashboard() {
         margin: { left: 14, right: 14 }
       });
 
-      // 4. Section 3: Warehouse Low Stock Alerts
       const currentYAfterOrders = (doc.lastAutoTable?.finalY || 150) + 10;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(12);
@@ -223,7 +354,6 @@ export default function OfficerDashboard() {
         margin: { left: 14, right: 14 }
       });
 
-      // 5. Footer with Page Numbers & Confidentiality Note
       const pageCount = doc.internal.getNumberOfPages();
       for (let i = 1; i <= pageCount; i++) {
         doc.setPage(i);
@@ -238,27 +368,27 @@ export default function OfficerDashboard() {
         doc.text(`Page ${i} of ${pageCount}`, 196, 290, { align: 'right' });
       }
 
-      // 6. Trigger Native Browser Download as .pdf
       doc.save(`Petalio_Operations_Report_${today}.pdf`);
-      showToast('📄 Operations Report downloaded as PDF successfully.');
+      showToast('Operations Report downloaded as PDF successfully.');
     } catch (err) {
       console.error('PDF generation error:', err);
       showToast('Error generating PDF report.');
     }
   };
 
-  const handleConfirmDispatch = () => {
+  const handleConfirmDispatch = async () => {
     if (!selectedOrderForAction) return;
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === selectedOrderForAction.id ? { ...o, status: 'IN_TRANSIT' } : o
-      )
-    );
-    showToast(`Order #${selectedOrderForAction.id} sent for delivery.`);
-    setSelectedOrderForAction(null);
+    const res = await api.updateOrderStatus(selectedOrderForAction.orderId, 'SHIPPED');
+    if (res?.success) {
+      showToast(`Order #${selectedOrderForAction.id} sent for delivery.`);
+      setSelectedOrderForAction(null);
+      loadDashboardData();
+    } else {
+      showToast(res?.message || 'Could not update order status.');
+      setSelectedOrderForAction(null);
+    }
   };
 
-  // Recent Orders table columns
   const orderColumns = [
     {
       key: 'id',
@@ -307,7 +437,7 @@ export default function OfficerDashboard() {
     },
     {
       key: 'deliveryDate',
-      header: 'Delivery Date',
+      header: 'Order Date',
       render: (row) => (
         <span style={{ fontSize: '0.78rem', color: 'var(--pb-text-muted)' }}>
           {row.deliveryDate}
@@ -325,7 +455,7 @@ export default function OfficerDashboard() {
       align: 'right',
       render: (row) => (
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.4rem' }}>
-          {row.status === 'PROCESSING' ? (
+          {row.status === 'PENDING' || row.status === 'CONFIRMED' ? (
             <button
               type="button"
               onClick={() => handleDispatchOrder(row)}
@@ -337,7 +467,7 @@ export default function OfficerDashboard() {
           ) : (
             <button
               type="button"
-              onClick={() => showToast(`Order #${row.id} details verified.`)}
+              onClick={() => navigate('/officer/orders')}
               className="btn btn-sm btn-outline"
               style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem' }}
             >
@@ -351,7 +481,6 @@ export default function OfficerDashboard() {
 
   return (
     <div>
-      {/* Toast Notification */}
       {toastMessage && (
         <div
           style={{
@@ -376,7 +505,6 @@ export default function OfficerDashboard() {
         </div>
       )}
 
-      {/* Page Header (Clean, professional, Figma-grade) */}
       <PageHeader
         title="Dashboard"
         subtitle="Track customer orders, flower stock levels, and deliveries."
@@ -394,17 +522,16 @@ export default function OfficerDashboard() {
               variant="primary"
               size="sm"
               icon={Plus}
-              onClick={() => showToast('New flower order initialized.')}
+              onClick={() => navigate('/officer/orders')}
             >
-              Order Flowers
+              Manage Orders
             </Button>
           </div>
         }
       />
 
-      {/* 4 Focused KPI Stat Cards in 1 Clean Aligned Row */}
       <div className="stat-grid" style={{ marginBottom: '1.5rem' }}>
-        {OFFICER_STATS_DATA.map((stat) => (
+        {statsData.map((stat) => (
           <StatCard
             key={stat.id}
             title={stat.title}
@@ -417,7 +544,6 @@ export default function OfficerDashboard() {
         ))}
       </div>
 
-      {/* Middle Section: Balanced 2-Column Overview (Equal Height Cards) */}
       <div
         style={{
           display: 'grid',
@@ -439,18 +565,11 @@ export default function OfficerDashboard() {
             }}
           >
             <div>
-              <h3
-                style={{
-                  fontSize: '1rem',
-                  fontWeight: 700,
-                  color: 'var(--pb-plum)',
-                  margin: 0
-                }}
-              >
+              <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--pb-plum)', margin: 0 }}>
                 Monthly Sales Overview
               </h3>
               <p style={{ fontSize: '0.76rem', color: 'var(--pb-text-muted)', margin: '0.15rem 0 0 0' }}>
-                Monthly sales vs target (Million LKR)
+                Monthly sales from live orders & invoices (Million LKR)
               </p>
             </div>
             <span
@@ -463,13 +582,13 @@ export default function OfficerDashboard() {
                 fontWeight: 600
               }}
             >
-              Rs 6.85M This Month
+              {formatRevenueShort(totalRevenue)} Total
             </span>
           </div>
 
           <div style={{ height: '230px', width: '100%', flex: 1 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={OFFICER_MONTHLY_SALES} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+              <AreaChart data={monthlySeries} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="salesGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="var(--pb-rose)" stopOpacity={0.35} />
@@ -501,7 +620,7 @@ export default function OfficerDashboard() {
                 <Line
                   type="monotone"
                   dataKey="target"
-                  name="Target"
+                  name="Baseline"
                   stroke="var(--pb-gold)"
                   strokeWidth={2}
                   strokeDasharray="4 4"
@@ -515,18 +634,11 @@ export default function OfficerDashboard() {
         {/* Chart 2: Inventory Distribution by Variety */}
         <div className="royal-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
           <div style={{ marginBottom: '0.5rem' }}>
-            <h3
-              style={{
-                fontSize: '1rem',
-                fontWeight: 700,
-                color: 'var(--pb-plum)',
-                margin: 0
-              }}
-            >
+            <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--pb-plum)', margin: 0 }}>
               Inventory by Flower Variety
             </h3>
             <p style={{ fontSize: '0.76rem', color: 'var(--pb-text-muted)', margin: '0.15rem 0 0 0' }}>
-              Breakdown of 15,420 total fresh stems in stock
+              Breakdown of {totalStockCount.toLocaleString()} total fresh stems in stock
             </p>
           </div>
 
@@ -534,7 +646,7 @@ export default function OfficerDashboard() {
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={INVENTORY_DISTRIBUTION}
+                  data={inventoryDistribution}
                   cx="50%"
                   cy="50%"
                   innerRadius={45}
@@ -542,7 +654,7 @@ export default function OfficerDashboard() {
                   paddingAngle={3}
                   dataKey="value"
                 >
-                  {INVENTORY_DISTRIBUTION.map((entry, index) => (
+                  {inventoryDistribution.map((entry, index) => (
                     <Cell key={`dist-cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
@@ -559,7 +671,6 @@ export default function OfficerDashboard() {
             </ResponsiveContainer>
           </div>
 
-          {/* Clean 2-Column Mini Legend */}
           <div
             style={{
               display: 'grid',
@@ -569,7 +680,7 @@ export default function OfficerDashboard() {
               borderTop: '1px solid var(--pb-border)'
             }}
           >
-            {INVENTORY_DISTRIBUTION.slice(0, 4).map((item) => (
+            {inventoryDistribution.slice(0, 4).map((item) => (
               <div
                 key={item.name}
                 style={{
@@ -600,7 +711,7 @@ export default function OfficerDashboard() {
         </div>
       </div>
 
-      {/* Actionable Low Stock Notice (Compact, neatly aligned) */}
+      {/* Actionable Low Stock Notice */}
       {lowStockList.length > 0 && (
         <div
           style={{
@@ -639,7 +750,7 @@ export default function OfficerDashboard() {
                 Low Stock Alert ({lowStockList.length} Varieties)
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--pb-text-muted)' }}>
-                {lowStockList.map((i) => `${i.flower} (-${i.deficit})`).join(' • ')}
+                {lowStockList.map((i) => `${i.flower} (${i.currentStock} left)`).join(' • ')}
               </div>
             </div>
           </div>
@@ -706,7 +817,7 @@ export default function OfficerDashboard() {
                   transition: 'all 0.15s ease'
                 }}
               >
-                Scheduled Deliveries ({UPCOMING_DELIVERIES.length})
+                Scheduled Deliveries ({deliveries.length})
               </button>
             </div>
           </div>
@@ -719,12 +830,12 @@ export default function OfficerDashboard() {
         {activeTab === 'orders' ? (
           <DataTable
             columns={orderColumns}
-            data={orders}
+            data={orders.slice(0, 10)}
             keyField="id"
           />
         ) : (
           <div style={{ padding: '1.25rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
-            {UPCOMING_DELIVERIES.map((del) => (
+            {deliveries.map((del) => (
               <div
                 key={del.id}
                 style={{
@@ -746,7 +857,7 @@ export default function OfficerDashboard() {
                     Destination: {del.destination} • Driver: {del.driver}
                   </div>
                   <div style={{ fontSize: '0.74rem', color: 'var(--pb-text-body)', marginTop: '0.3rem', fontWeight: 500 }}>
-                    ETA: {del.eta}
+                    Date: {del.eta}
                   </div>
                 </div>
 
@@ -762,14 +873,14 @@ export default function OfficerDashboard() {
       {/* Confirmation Dialog for Procuring Stock */}
       <ConfirmDialog
         isOpen={!!selectedLowStock}
-        title="Issue Sourcing Purchase Order"
+        title="Restock Low Inventory"
         message={
           selectedLowStock ? (
             <div>
               <p style={{ marginBottom: '0.75rem' }}>
-                Dispatch a purchase order for{' '}
+                Restock{' '}
                 <strong>{selectedLowStock.deficit} stems</strong> of{' '}
-                <strong>{selectedLowStock.flower}</strong> to grower{' '}
+                <strong>{selectedLowStock.flower}</strong> from grower{' '}
                 <strong>{selectedLowStock.preferredSupplier}</strong>?
               </p>
               <div
@@ -787,7 +898,7 @@ export default function OfficerDashboard() {
             </div>
           ) : null
         }
-        confirmText="Send Order"
+        confirmText="Restock Now"
         variant="primary"
         onConfirm={handleConfirmOrder}
         onCancel={() => setSelectedLowStock(null)}
@@ -796,13 +907,13 @@ export default function OfficerDashboard() {
       {/* Confirmation Dialog for Dispatching Order */}
       <ConfirmDialog
         isOpen={!!selectedOrderForAction}
-        title="Send Flower Order"
+        title="Dispatch Flower Order"
         message={
           selectedOrderForAction ? (
             <div>
               <p style={{ marginBottom: '0.75rem' }}>
-                Send order <strong>#{selectedOrderForAction.id}</strong> to{' '}
-                <strong>{selectedOrderForAction.customer}</strong> for delivery?
+                Mark order <strong>#{selectedOrderForAction.id}</strong> for{' '}
+                <strong>{selectedOrderForAction.customer}</strong> as SHIPPED?
               </p>
               <div
                 style={{
@@ -820,7 +931,7 @@ export default function OfficerDashboard() {
             </div>
           ) : null
         }
-        confirmText="Send Order"
+        confirmText="Dispatch Order"
         variant="primary"
         onConfirm={handleConfirmDispatch}
         onCancel={() => setSelectedOrderForAction(null)}

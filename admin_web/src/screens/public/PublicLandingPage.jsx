@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { api } from '../../api';
 import {
   AreaChart,
   Area,
@@ -143,6 +144,34 @@ const WORKFLOW_STEPS = [
 export default function PublicLandingPage() {
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [featuredFlowers, setFeaturedFlowers] = useState(FEATURED_FLOWERS);
+
+  useEffect(() => {
+    let mounted = true;
+    api.getFlowers()
+      .then((res) => {
+        if (!mounted) return;
+        const list = Array.isArray(res?.flowers)
+          ? res.flowers
+          : (Array.isArray(res?.data) ? res.data : []);
+        if (res && res.success && list.length > 0) {
+          const mapped = list.slice(0, 4).map((fl) => ({
+            id: fl.flower_id,
+            name: fl.name,
+            category: fl.category || 'Cut Flower',
+            image: fl.image_url && (fl.image_url.startsWith('http://') || fl.image_url.startsWith('https://'))
+              ? fl.image_url
+              : '/rose.jpg',
+            description: fl.description || 'Fresh highland cut flower cultivated in Nuwara Eliya.',
+            price: `Rs ${Math.round(Number(fl.unit_price || 0)).toLocaleString()} / Stem`,
+            vaseLife: `${Number(fl.stock_quantity ?? fl.stock ?? 0).toLocaleString()} Stems Available`
+          }));
+          setFeaturedFlowers(mapped);
+        }
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, []);
 
   const scrollToSection = (e, sectionId) => {
     e.preventDefault();
@@ -467,7 +496,7 @@ export default function PublicLandingPage() {
 
         {/* 4 Focused Flower Cards Grid */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.5rem' }}>
-          {FEATURED_FLOWERS.map((flower) => (
+          {featuredFlowers.map((flower) => (
             <div key={flower.id} className="flower-card">
               <div className="flower-card-image-wrap">
                 <img
