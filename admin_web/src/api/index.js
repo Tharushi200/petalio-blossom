@@ -407,6 +407,157 @@ export const api = {
       body: JSON.stringify({ action })
     });
     return await res.json();
+  },
+
+  // ─── ML Retraining & Automated Procurement ───────────────────
+  retrainForecastModel: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/forecasts/retrain`, {
+        method: 'POST',
+        headers: getAuthHeaders()
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  },
+
+  createPurchaseOrder: async (payload) => {
+    try {
+      const res = await fetch(`${API_BASE}/forecasts/create-purchase-order`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload)
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  },
+
+  // ─── Business Officer Extended Operations ────────────────────
+  getSupplierCapacity: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/officer/supplier-capacity`, { headers: getAuthHeaders() });
+      return await res.json();
+    } catch (err) {
+      return { success: false, data: [] };
+    }
+  },
+
+  getStockHistory: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/officer/stock-history`, { headers: getAuthHeaders() });
+      return await res.json();
+    } catch (err) {
+      return { success: false, data: [] };
+    }
+  },
+
+  getSupplierMatching: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/officer/supplier-matching`, { headers: getAuthHeaders() });
+      return await res.json();
+    } catch (err) {
+      return { success: false, data: [] };
+    }
+  },
+
+  getSalesAnalytics: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/officer/sales-analytics`, { headers: getAuthHeaders() });
+      return await res.json();
+    } catch (err) {
+      return { success: false, data: { byCategory: [], byMonth: [], topFlowers: [] } };
+    }
+  },
+
+  getExpenses: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/expenses`, { headers: getAuthHeaders() });
+      return await res.json();
+    } catch (err) {
+      return { success: false, data: [] };
+    }
+  },
+
+  createExpense: async (payload) => {
+    try {
+      const res = await fetch(`${API_BASE}/expenses`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload)
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  },
+
+  deleteExpense: async (id) => {
+    try {
+      const res = await fetch(`${API_BASE}/expenses/${id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders()
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  },
+
+  getSupplierPayments: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/supplier-payments`, { headers: getAuthHeaders() });
+      return await res.json();
+    } catch (err) {
+      return { success: false, data: [] };
+    }
+  },
+
+  recordSupplierPayment: async (payload) => {
+    try {
+      const res = await fetch(`${API_BASE}/supplier-payments`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload)
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  },
+
+  getReviews: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/reviews`, { headers: getAuthHeaders() });
+      return await res.json();
+    } catch (err) {
+      return { success: false, data: [] };
+    }
+  },
+
+  getNotifications: async (role = 'OFFICER') => {
+    try {
+      const res = await fetch(`${API_BASE}/notifications?role=${encodeURIComponent(role)}`, {
+        headers: getAuthHeaders()
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, notifications: [], data: [] };
+    }
+  },
+
+  markNotificationRead: async (id) => {
+    try {
+      const res = await fetch(`${API_BASE}/notifications/${id}/read`, {
+        method: 'PATCH',
+        headers: getAuthHeaders()
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false };
+    }
   }
 };
 

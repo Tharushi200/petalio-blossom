@@ -25,7 +25,15 @@ import Deliveries from './screens/officer/Deliveries';
 import Invoices from './screens/officer/Invoices';
 import DemandForecasting from './screens/officer/DemandForecasting';
 import Reports from './screens/officer/Reports';
-import PlaceholderPage from './components/common/PlaceholderPage';
+import SupplierCapacity from './screens/officer/SupplierCapacity';
+import StockHistory from './screens/officer/StockHistory';
+import PendingOrders from './screens/officer/PendingOrders';
+import SupplierMatching from './screens/officer/SupplierMatching';
+import SalesAnalytics from './screens/officer/SalesAnalytics';
+import OperationalExpenses from './screens/officer/OperationalExpenses';
+import SupplierPayments from './screens/officer/SupplierPayments';
+import CustomerReviews from './screens/officer/CustomerReviews';
+import OfficerNotifications from './screens/officer/OfficerNotifications';
 
 export default function App() {
   return (
@@ -64,12 +72,7 @@ export default function App() {
             />
             <Route
               path="supplier-capacity"
-              element={
-                <PlaceholderPage
-                  title="Supplier Capacity"
-                  description="Real-time harvest forecast curves for highland growers to match upcoming hotel event orders."
-                />
-              }
+              element={<SupplierCapacity />}
             />
             <Route
               path="inventory"
@@ -77,12 +80,7 @@ export default function App() {
             />
             <Route
               path="stock-history"
-              element={
-                <PlaceholderPage
-                  title="Stock Movement History"
-                  description="Ledger of stock received from growers, warehouse transfers, and dispatch allocations."
-                />
-              }
+              element={<StockHistory />}
             />
             <Route
               path="orders"
@@ -90,21 +88,11 @@ export default function App() {
             />
             <Route
               path="pending-orders"
-              element={
-                <PlaceholderPage
-                  title="Pending Orders"
-                  description="Orders awaiting flower allocation from warehouse inventory or farm procurement dispatch."
-                />
-              }
+              element={<PendingOrders />}
             />
             <Route
               path="supplier-matching"
-              element={
-                <PlaceholderPage
-                  title="Supplier Matching Engine"
-                  description="Intelligent algorithm matching wholesale floral requirements with available farm harvest capacities."
-                />
-              }
+              element={<SupplierMatching />}
             />
             <Route
               path="deliveries"
@@ -116,39 +104,19 @@ export default function App() {
             />
             <Route
               path="sales"
-              element={
-                <PlaceholderPage
-                  title="Sales Analytics"
-                  description="Breakdown of flower sales by customer tier, variety performance, and peak festival cycles."
-                />
-              }
+              element={<SalesAnalytics />}
             />
             <Route
               path="expenses"
-              element={
-                <PlaceholderPage
-                  title="Operational Expenses"
-                  description="Warehouse storage, preservative floral food, logistics fuel, and packaging consumables."
-                />
-              }
+              element={<OperationalExpenses />}
             />
             <Route
               path="supplier-payments"
-              element={
-                <PlaceholderPage
-                  title="Supplier Payments"
-                  description="Grower disbursement settlements, grade adjustment deductions, and payment schedules."
-                />
-              }
+              element={<SupplierPayments />}
             />
             <Route
               path="reviews"
-              element={
-                <PlaceholderPage
-                  title="Customer Reviews & Feedback"
-                  description="Flower freshness ratings and delivery punctuality reviews submitted from the mobile app."
-                />
-              }
+              element={<CustomerReviews />}
             />
             <Route
               path="forecasting"
@@ -160,12 +128,7 @@ export default function App() {
             />
             <Route
               path="notifications"
-              element={
-                <PlaceholderPage
-                  title="Officer Notifications"
-                  description="Harvest batch alerts, stock low-level alarms, and logistics delivery exceptions."
-                />
-              }
+              element={<OfficerNotifications />}
             />
           </Route>
 
