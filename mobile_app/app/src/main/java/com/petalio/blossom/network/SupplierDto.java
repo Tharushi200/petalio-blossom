@@ -7,7 +7,7 @@ public class SupplierDto {
     private String city;
     private String address;
     private int flower_count;
-    private boolean is_approved;
+    private int is_approved;
 
     public int getSupplierId() { return supplier_id; }
     public String getSupplierName() { return supplier_name != null && !supplier_name.trim().isEmpty() ? supplier_name.trim() : "Partner Farm"; }
@@ -15,5 +15,5 @@ public class SupplierDto {
     public String getCity() { return city != null && !city.trim().isEmpty() ? city.trim() : "Sri Lanka"; }
     public String getAddress() { return address != null ? address : ""; }
     public int getFlowerCount() { return flower_count; }
-    public boolean isApproved() { return is_approved; }
+    public boolean isApproved() { return is_approved == 1; }
 }

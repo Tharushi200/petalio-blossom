@@ -15,6 +15,8 @@ import androidx.core.content.ContextCompat;
 
 import com.petalio.blossom.network.ApiClient;
 import com.petalio.blossom.network.CategoriesResponse;
+import com.petalio.blossom.network.SupplierDto;
+import com.petalio.blossom.network.SuppliersResponse;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -33,8 +35,11 @@ public class FilterActivity extends AppCompatActivity {
     private View btnBackFilter;
     private TextView btnResetFilter;
     private LinearLayout layoutFilterCategoriesContainer;
+    private LinearLayout layoutFilterSuppliersContainer;
     private TextView filterChipAll;
+    private TextView filterChipAllSuppliers;
     private final List<TextView> dynamicCategoryChips = new ArrayList<>();
+    private final List<TextView> dynamicSupplierChips = new ArrayList<>();
     private TextView chipAllAvailability, chipInStock;
     private TextView[] availabilityChips;
     private EditText etMinPrice, etMaxPrice;
@@ -42,6 +47,8 @@ public class FilterActivity extends AppCompatActivity {
 
     private String selectedCategory = "All";
     private String selectedAvailability = "All";
+    private int selectedSupplierId = 0;
+    private String selectedSupplierName = "";
 
     private static final List<String> FALLBACK_CATEGORIES = Arrays.asList(
             "Alstroemeria", "Baby's Breath", "Bird of Paradise", "Carnation",
@@ -58,12 +65,15 @@ public class FilterActivity extends AppCompatActivity {
         initViews();
         loadInitialFilters();
         setupListeners();
+        loadSuppliers();
         loadCategories();
     }
 
     private void initViews() {
         btnBackFilter = findViewById(R.id.btnBackFilter);
         btnResetFilter = findViewById(R.id.btnResetFilter);
+        layoutFilterSuppliersContainer = findViewById(R.id.layoutFilterSuppliersContainer);
+        filterChipAllSuppliers = findViewById(R.id.filterChipAllSuppliers);
         layoutFilterCategoriesContainer = findViewById(R.id.layoutFilterCategoriesContainer);
         filterChipAll = findViewById(R.id.filterChipAll);
 
@@ -98,6 +108,12 @@ public class FilterActivity extends AppCompatActivity {
             if (max != null && !max.isEmpty()) {
                 etMaxPrice.setText(max);
             }
+
+            selectedSupplierId = intent.getIntExtra("CURRENT_SUPPLIER_ID", 0);
+            String supName = intent.getStringExtra("CURRENT_SUPPLIER_NAME");
+            if (supName != null) {
+                selectedSupplierName = supName;
+            }
         }
 
         TextView matchedAvailabilityChip = findMatchingChip(availabilityChips, selectedAvailability);
@@ -106,6 +122,74 @@ public class FilterActivity extends AppCompatActivity {
         } else {
             selectAvailability(chipAllAvailability, "All");
         }
+    }
+
+    private void loadSuppliers() {
+        buildSupplierChips(new ArrayList<>());
+        ApiClient.getApiService(this).getSuppliers().enqueue(new Callback<SuppliersResponse>() {
+            @Override
+            public void onResponse(Call<SuppliersResponse> call, Response<SuppliersResponse> response) {
+                if (isFinishing() || isDestroyed()) return;
+                if (response.isSuccessful() && response.body() != null && response.body().getSuppliers() != null) {
+                    buildSupplierChips(response.body().getSuppliers());
+                }
+            }
+
+            @Override
+            public void onFailure(Call<SuppliersResponse> call, Throwable t) {}
+        });
+    }
+
+    private void buildSupplierChips(List<SupplierDto> suppliers) {
+        if (layoutFilterSuppliersContainer == null) return;
+        while (layoutFilterSuppliersContainer.getChildCount() > 1) {
+            layoutFilterSuppliersContainer.removeViewAt(1);
+        }
+        dynamicSupplierChips.clear();
+        if (filterChipAllSuppliers != null) {
+            dynamicSupplierChips.add(filterChipAllSuppliers);
+            filterChipAllSuppliers.setOnClickListener(v -> selectSupplier(filterChipAllSuppliers, 0, ""));
+        }
+
+        TextView matched = (selectedSupplierId == 0) ? filterChipAllSuppliers : null;
+        float density = getResources().getDisplayMetrics().density;
+        int padH = (int) (18 * density);
+        int marginStart = (int) (10 * density);
+        int heightPx = (int) (36 * density);
+
+        for (SupplierDto sup : suppliers) {
+            TextView chip = new TextView(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, heightPx);
+            lp.setMarginStart(marginStart);
+            chip.setLayoutParams(lp);
+            chip.setGravity(android.view.Gravity.CENTER);
+            chip.setPadding(padH, 0, padH, 0);
+            String label = sup.getSupplierName() + (sup.getFlowerCount() > 0 ? " (" + sup.getFlowerCount() + ")" : "");
+            chip.setText(label);
+            chip.setTextSize(13);
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            chip.setBackgroundResource(R.drawable.bg_chip_unselected);
+            chip.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+            chip.setOnClickListener(v -> selectSupplier(chip, sup.getSupplierId(), sup.getSupplierName()));
+            layoutFilterSuppliersContainer.addView(chip);
+            dynamicSupplierChips.add(chip);
+            if (sup.getSupplierId() == selectedSupplierId) {
+                matched = chip;
+            }
+        }
+        if (matched != null) {
+            selectSupplier(matched, selectedSupplierId, selectedSupplierName);
+        } else if (filterChipAllSuppliers != null) {
+            selectSupplier(filterChipAllSuppliers, 0, "");
+        }
+    }
+
+    private void selectSupplier(TextView selected, int supplierId, String supplierName) {
+        selectedSupplierId = supplierId;
+        selectedSupplierName = supplierName != null ? supplierName : "";
+        highlightChipSelection(dynamicSupplierChips, selected);
     }
 
     private void loadCategories() {
@@ -220,12 +304,15 @@ public class FilterActivity extends AppCompatActivity {
 
         // Reset Action
         btnResetFilter.setOnClickListener(v -> {
+            selectSupplier(filterChipAllSuppliers, 0, "");
             selectCategory(filterChipAll, "All");
             selectAvailability(chipAllAvailability, "All");
             etMinPrice.setText("");
             etMaxPrice.setText("");
 
             Intent resultIntent = new Intent();
+            resultIntent.putExtra("FILTER_SUPPLIER_ID", 0);
+            resultIntent.putExtra("FILTER_SUPPLIER_NAME", "");
             resultIntent.putExtra("FILTER_CATEGORY", "All");
             resultIntent.putExtra("FILTER_AVAILABILITY", "All");
             resultIntent.putExtra("FILTER_MIN_PRICE", "");
@@ -267,6 +354,8 @@ public class FilterActivity extends AppCompatActivity {
             }
 
             Intent resultIntent = new Intent();
+            resultIntent.putExtra("FILTER_SUPPLIER_ID", selectedSupplierId);
+            resultIntent.putExtra("FILTER_SUPPLIER_NAME", selectedSupplierName);
             resultIntent.putExtra("FILTER_CATEGORY", selectedCategory);
             resultIntent.putExtra("FILTER_AVAILABILITY", selectedAvailability);
             resultIntent.putExtra("FILTER_MIN_PRICE", min);

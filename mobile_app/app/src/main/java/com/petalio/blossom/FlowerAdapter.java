@@ -147,9 +147,13 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
         String q = (query != null) ? query.trim().toLowerCase(Locale.US) : "";
 
         for (WishlistManager.FlowerItem item : masterList) {
-            // 0. Supplier filter
-            if (supplierId > 0 && item.supplierId != supplierId) {
-                continue;
+            // 0. Supplier filter (matches owning supplier OR declared supplier in supplier_flowers)
+            if (supplierId > 0) {
+                boolean matchesOwner = (item.supplierId == supplierId);
+                boolean matchesDeclared = (item.supplierIds != null && item.supplierIds.contains(supplierId));
+                if (!matchesOwner && !matchesDeclared) {
+                    continue;
+                }
             }
 
             // 1. Search Query filter (name, category, supplier name, or price)

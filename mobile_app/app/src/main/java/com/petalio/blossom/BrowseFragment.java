@@ -45,7 +45,10 @@ import com.petalio.blossom.network.SuppliersResponse;
 import com.petalio.blossom.network.SupplierNotificationsResponse;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import retrofit2.Call;
 import retrofit2.Callback;
@@ -58,7 +61,7 @@ import retrofit2.Response;
 public class BrowseFragment extends Fragment {
 
     private EditText etSearchFlowers;
-    private ImageView btnOpenFilter, btnOpenWishlist;
+    private ImageView btnOpenWishlist;
     private View btnOpenNotifications;
     private TextView badgeNotificationCount;
     private RecyclerView rvFlowerCatalogue;
@@ -85,6 +88,7 @@ public class BrowseFragment extends Fragment {
 
     // Process-wide in-memory catalog cache for instant frame-1 rendering
     private static final List<FlowerDto> cachedFlowerDtos = new ArrayList<>();
+    private static final List<SupplierDto> cachedSuppliers = new ArrayList<>();
     private String lastWishlistSignature = "";
     private int lastBoundUserId = -1;
 
@@ -140,6 +144,13 @@ public class BrowseFragment extends Fragment {
                             filterMaxPrice = -1;
                         }
 
+                        activeFilterSupplierId = data.getIntExtra("FILTER_SUPPLIER_ID", 0);
+                        String supName = data.getStringExtra("FILTER_SUPPLIER_NAME");
+                        activeFilterSupplierName = supName != null ? supName : "";
+                        if (!cachedSuppliers.isEmpty()) {
+                            populateSupplierStrip(cachedSuppliers);
+                        }
+
                         syncTopChipWithCategory(filterCategory);
                         applyFilters();
                     }
@@ -177,6 +188,12 @@ public class BrowseFragment extends Fragment {
         }
         refreshWishlistStatesIfNeeded();
         fetchLiveFlowersFromBackend(false);
+        if (layoutSuppliersContainer != null && layoutSuppliersContainer.getChildCount() == 0) {
+            if (!cachedSuppliers.isEmpty()) {
+            populateSupplierStrip(cachedSuppliers);
+        }
+        fetchSuppliersFromBackend();
+        }
         if (getActivity() instanceof CustomerMainActivity) {
             ((CustomerMainActivity) getActivity()).updateCartBadge();
         }
@@ -195,6 +212,9 @@ public class BrowseFragment extends Fragment {
         setupSearchAndFilter();
         setupChips();
 
+        if (!cachedSuppliers.isEmpty()) {
+            populateSupplierStrip(cachedSuppliers);
+        }
         fetchSuppliersFromBackend();
 
         lastBoundUserId = resolveCustomerId();
@@ -223,7 +243,6 @@ public class BrowseFragment extends Fragment {
 
     private void initViews(View v) {
         etSearchFlowers = v.findViewById(R.id.etSearchFlowers);
-        btnOpenFilter = v.findViewById(R.id.btnOpenFilter);
         btnOpenWishlist = v.findViewById(R.id.btnOpenWishlist);
         btnOpenNotifications = v.findViewById(R.id.btnOpenNotifications);
         badgeNotificationCount = v.findViewById(R.id.badgeNotificationCount);
@@ -394,6 +413,7 @@ public class BrowseFragment extends Fragment {
                     dto.getCreatedAt()
             );
             item.supplierId = dto.getSupplierId();
+            item.supplierIds = dto.getSupplierIds();
             item.supplierName = dto.getSupplierName();
             item.supplierCity = dto.getSupplierCity();
             liveItems.add(item);
@@ -415,6 +435,8 @@ public class BrowseFragment extends Fragment {
                     || Math.round(a.getUnitPrice()) != Math.round(b.getUnitPrice())
                     || !a.getName().equals(b.getName())
                     || !a.getCategory().equals(b.getCategory())
+                    || a.getSupplierId() != b.getSupplierId()
+                    || !a.getSupplierName().equals(b.getSupplierName())
                     || !a.getCreatedAt().equals(b.getCreatedAt())) {
                 return true;
             }
@@ -497,14 +519,6 @@ public class BrowseFragment extends Fragment {
                 return true;
             }
             return false;
-        });
-
-        // Open Price Filter dropdown directly from search bar filter icon or Price Filter container
-        AnimationUtilsHelper.applyPressScale(btnOpenFilter);
-        btnOpenFilter.setOnClickListener(v -> {
-            if (spinnerPriceFilter != null) {
-                spinnerPriceFilter.performClick();
-            }
         });
 
         if (layoutPriceFilter != null) {
@@ -591,7 +605,9 @@ public class BrowseFragment extends Fragment {
             public void onResponse(@NonNull Call<SuppliersResponse> call, @NonNull Response<SuppliersResponse> response) {
                 if (!isAdded() || getContext() == null || layoutSuppliersContainer == null) return;
                 if (response.isSuccessful() && response.body() != null && !response.body().getSuppliers().isEmpty()) {
-                    populateSupplierStrip(response.body().getSuppliers());
+                    cachedSuppliers.clear();
+                    cachedSuppliers.addAll(response.body().getSuppliers());
+                    populateSupplierStrip(cachedSuppliers);
                 }
             }
             @Override
@@ -776,21 +792,6 @@ public class BrowseFragment extends Fragment {
         if (!isAdded() || getContext() == null || flowerAdapter == null) return;
 
         flowerAdapter.applyFilter(currentSearchQuery, filterCategory, filterAvailability, filterMinPrice, filterMaxPrice, currentSubTab, selectedPriceOption, activeFilterSupplierId);
-
-        // Highlight filter icon if custom filter applied from FilterActivity
-        boolean hasCustomFilter = (!"All".equalsIgnoreCase(filterCategory))
-                || (!"All".equalsIgnoreCase(filterAvailability))
-                || (filterMinPrice >= 0)
-                || (filterMaxPrice >= 0)
-                || (!"All Prices".equalsIgnoreCase(selectedPriceOption));
-
-        if (hasCustomFilter) {
-            btnOpenFilter.setBackgroundResource(R.drawable.bg_chip_selected);
-            btnOpenFilter.setColorFilter(ContextCompat.getColor(requireContext(), R.color.text_white));
-        } else {
-            btnOpenFilter.setBackgroundResource(R.drawable.bg_chip_unselected);
-            btnOpenFilter.setColorFilter(ContextCompat.getColor(requireContext(), R.color.text_primary));
-        }
     }
 
     private void hideKeyboard() {
@@ -799,6 +800,39 @@ public class BrowseFragment extends Fragment {
             if (imm != null) {
                 imm.hideSoftInputFromWindow(etSearchFlowers.getWindowToken(), 0);
             }
+        }
+    }
+
+    private String buildOrderNotifToken(OrderSummaryDto o) {
+        if (o == null) return "";
+        String st = o.getStatus() != null ? o.getStatus().trim() : "";
+        String ful = o.getFulfilmentStatus() != null ? o.getFulfilmentStatus().trim() : "";
+        return o.getOrderId() + ":" + st + ":" + ful;
+    }
+
+    private int countUnseenOrderNotifications(int customerId, List<OrderSummaryDto> orders) {
+        if (getContext() == null || orders == null || orders.isEmpty()) return 0;
+        SharedPreferences prefs = getContext().getSharedPreferences("PetalioCustomerNotifPrefs", Context.MODE_PRIVATE);
+        Set<String> seen = prefs.getStringSet("seen_tokens_" + customerId, Collections.emptySet());
+        int unseen = 0;
+        for (OrderSummaryDto o : orders) {
+            if (!seen.contains(buildOrderNotifToken(o))) {
+                unseen++;
+            }
+        }
+        return unseen;
+    }
+
+    private void markOrderNotificationsSeen(int customerId, List<OrderSummaryDto> orders) {
+        if (getContext() == null || orders == null) return;
+        Set<String> tokens = new HashSet<>();
+        for (OrderSummaryDto o : orders) {
+            tokens.add(buildOrderNotifToken(o));
+        }
+        SharedPreferences prefs = getContext().getSharedPreferences("PetalioCustomerNotifPrefs", Context.MODE_PRIVATE);
+        prefs.edit().putStringSet("seen_tokens_" + customerId, tokens).apply();
+        if (badgeNotificationCount != null) {
+            badgeNotificationCount.setVisibility(View.GONE);
         }
     }
 
@@ -818,7 +852,7 @@ public class BrowseFragment extends Fragment {
                         if (!isAdded() || getContext() == null) return;
                         if (response.isSuccessful() && response.body() != null && response.body().getOrders() != null) {
                             List<OrderSummaryDto> orders = response.body().getOrders();
-                            int count = orders.size();
+                            int count = countUnseenOrderNotifications(customerId, orders);
                             if (badgeNotificationCount != null) {
                                 if (count > 0) {
                                     badgeNotificationCount.setText(String.valueOf(count));
@@ -941,14 +975,8 @@ public class BrowseFragment extends Fragment {
                                     }
                                 }
 
-                                if (badgeNotificationCount != null) {
-                                    if (count > 0) {
-                                        badgeNotificationCount.setText(String.valueOf(count));
-                                        badgeNotificationCount.setVisibility(View.VISIBLE);
-                                    } else {
-                                        badgeNotificationCount.setVisibility(View.GONE);
-                                    }
-                                }
+                                // Mark all current order updates as seen so badge count clears
+                                markOrderNotificationsSeen(customerId, orders);
                             }
                         } else {
                             layoutEmpty.setVisibility(View.VISIBLE);

@@ -41,6 +41,7 @@ public class WishlistManager {
         public int reviewCount = 0;
         public String createdAt = "";
         public int supplierId = 0;
+        public List<Integer> supplierIds = new java.util.ArrayList<>();
         public String supplierName = "";
         public String supplierCity = "";
 

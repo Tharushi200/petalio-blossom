@@ -23,6 +23,7 @@ public class FlowerDto {
     private int review_count;
     private String created_at;
     private int supplier_id;
+    private List<Integer> supplier_ids;
     private String supplier_name;
     private String supplier_city;
     private String supplier_code;
@@ -52,6 +53,7 @@ public class FlowerDto {
     public void setCreatedAt(String created_at) { this.created_at = created_at; }
 
     public int getSupplierId() { return supplier_id; }
+    public List<Integer> getSupplierIds() { return supplier_ids != null ? supplier_ids : Collections.emptyList(); }
     public String getSupplierName() { return supplier_name != null && !supplier_name.trim().isEmpty() ? supplier_name.trim() : "Petalio Partner Farm"; }
     public String getSupplierCity() { return supplier_city != null && !supplier_city.trim().isEmpty() ? supplier_city.trim() : "Sri Lanka"; }
     public String getSupplierCode() { return supplier_code != null ? supplier_code : ""; }
