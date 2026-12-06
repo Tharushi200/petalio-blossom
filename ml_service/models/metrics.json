@@ -1,0 +1,10 @@
+{
+  "r2_score": 0.6702,
+  "accuracy_pct": 67.0,
+  "accuracy_label": "67.0%",
+  "mae": 10.08,
+  "rmse": 13.29,
+  "total_records": 3300,
+  "flower_types_count": 19,
+  "trained_at": "2026-12-07T00:31:47"
+}
