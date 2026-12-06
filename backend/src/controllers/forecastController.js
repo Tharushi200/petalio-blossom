@@ -5,7 +5,7 @@ const { DemandForecast, Flower } = require('../models');
 const predictDemand = async (req, res) => {
   try {
     const { flower_type, season_event, price_per_unit, date, horizon } = req.body;
-    const mlServiceUrl = process.env.ML_SERVICE_URL || 'http://127.0.0.1:5000';
+    const mlServiceUrl = process.env.ML_SERVICE_URL || 'http://127.0.0.1:5002';
 
     // Call Python Flask ML service
     const mlResponse = await axios.post(`${mlServiceUrl}/api/predict`, {

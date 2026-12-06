@@ -290,9 +290,9 @@ function isStatusRejected(val) {
 }
 
 function createSmtpTransporter() {
-  const smtpUser = (process.env.SMTP_USER || '').trim();
+  const smtpUser = (process.env.SMTP_USER || process.env.EMAIL_USER || '').trim();
   // Strip spaces so 16-char Google App Passwords pasted with spaces work seamlessly
-  const smtpPass = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
+  const smtpPass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || '').replace(/\s+/g, '');
   if (!smtpUser || !smtpPass) return null;
 
   const smtpHost = (process.env.SMTP_HOST || '').trim();
@@ -829,7 +829,18 @@ async function handleRegisterCustomer(req, res) {
 
 // Helper: Handle Supplier Registration
 async function handleRegisterSupplier(req, res) {
-  const { farmName, contactPerson, password, phone, farmLocation, email, supplierId, monthly_capacity } = req.body || {};
+  const {
+    farmName,
+    contactPerson,
+    password,
+    phone,
+    farmLocation,
+    email,
+    supplierId,
+    monthly_capacity,
+    reg_payment_ref,
+    reg_payment_amount
+  } = req.body || {};
   const name = (contactPerson || farmName || '').trim();
   const farmTitle = (farmName || name).trim();
   const supplierEmail = (email || '').trim().toLowerCase();
@@ -837,6 +848,12 @@ async function handleRegisterSupplier(req, res) {
   const location = (farmLocation || '').trim();
   const pass = (password || '').trim();
   const initialCapacity = Math.max(0, parseInt(monthly_capacity, 10) || 0);
+  const regPayRef = reg_payment_ref ? String(reg_payment_ref).trim() : null;
+  const parsedRegAmount = parseFloat(reg_payment_amount);
+  const regPayAmount = regPayRef
+    ? (Number.isFinite(parsedRegAmount) && parsedRegAmount > 0 ? parsedRegAmount : 2500)
+    : null;
+  const regPayDate = regPayRef ? new Date() : null;
 
   if (name.length < 2 || farmTitle.length < 2) {
     return res.status(400).json({ success: false, message: 'Farm name and contact name (min 2 chars) are required' });
@@ -876,10 +893,21 @@ async function handleRegisterSupplier(req, res) {
       assignedCode = `SUP-2026-${String(userId).padStart(4, '0')}`;
     }
 
-    await conn.query(
-      'INSERT INTO suppliers (supplier_id, supplier_code, supplier_name, contact_number, city, address, monthly_capacity, is_approved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [userId, assignedCode, farmTitle, supplierPhone, location, location, initialCapacity, 0]
-    );
+    try {
+      await conn.query(
+        'INSERT INTO suppliers (supplier_id, supplier_code, supplier_name, contact_number, city, address, monthly_capacity, is_approved, reg_payment_ref, reg_payment_amount, reg_payment_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [userId, assignedCode, farmTitle, supplierPhone, location, location, initialCapacity, 0, regPayRef, regPayAmount, regPayDate]
+      );
+    } catch (insertErr) {
+      if (insertErr && insertErr.code === 'ER_BAD_FIELD_ERROR') {
+        await conn.query(
+          'INSERT INTO suppliers (supplier_id, supplier_code, supplier_name, contact_number, city, address, monthly_capacity, is_approved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [userId, assignedCode, farmTitle, supplierPhone, location, location, initialCapacity, 0]
+        );
+      } else {
+        throw insertErr;
+      }
+    }
 
     await conn.commit();
     return res.status(201).json({
@@ -898,7 +926,9 @@ async function handleRegisterSupplier(req, res) {
       role: 'SUPPLIER',
       is_approved: 0,
       approval_status: 'Pending',
-      status: 'PENDING'
+      status: 'PENDING',
+      reg_payment_ref: regPayRef,
+      reg_payment_amount: regPayAmount
     });
   } catch (error) {
     try { await conn.rollback(); } catch (_) { }
@@ -1996,6 +2026,9 @@ app.get('/api/flowers', async (req, res) => {
         f.description,
         f.created_at,
         f.supplier_id,
+        COALESCE(NULLIF(TRIM(s.supplier_name), ''), u_sup.name, 'Petalio Partner Farm') AS supplier_name,
+        COALESCE(NULLIF(TRIM(s.city), ''), 'Sri Lanka') AS supplier_city,
+        COALESCE(s.supplier_code, '') AS supplier_code,
         COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock_quantity,
         COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock,
         COALESCE(MAX(i.reorder_level), 30) AS reorder_level,
@@ -2003,6 +2036,8 @@ app.get('/api/flowers', async (req, res) => {
         COALESCE(reviews.avg_rating, 5.0) AS avg_rating,
         COALESCE(reviews.review_count, 0) AS review_count
       FROM flowers f
+      LEFT JOIN suppliers s ON f.supplier_id = s.supplier_id
+      LEFT JOIN users u_sup ON f.supplier_id = u_sup.user_id
       LEFT JOIN inventory i ON f.flower_id = i.flower_id
       LEFT JOIN (
         SELECT flower_id, COALESCE(SUM(quantity), 0) AS sold_count
@@ -2019,12 +2054,26 @@ app.get('/api/flowers', async (req, res) => {
       ORDER BY f.flower_id ASC
     `;
     const [flowers] = await pool.query(query, queryParams);
+    let declaredMap = new Map();
+    try {
+      const [sfRows] = await pool.query('SELECT flower_id, supplier_user_id FROM supplier_flowers');
+      for (const r of sfRows) {
+        const fid = Number(r.flower_id);
+        const sid = Number(r.supplier_user_id);
+        if (!declaredMap.has(fid)) declaredMap.set(fid, new Set());
+        if (sid > 0) declaredMap.get(fid).add(sid);
+      }
+    } catch (_) { }
+
     const flowersFormatted = flowers.map(f => {
       const st = Math.max(0, parseInt(f.stock !== undefined ? f.stock : f.stock_quantity, 10) || 0);
+      const supSet = new Set(declaredMap.get(Number(f.flower_id)) || []);
+      if (f.supplier_id) supSet.add(Number(f.supplier_id));
       return {
         ...f,
         id: f.flower_id,
         flower_id: f.flower_id,
+        supplier_ids: Array.from(supSet),
         price: Number(f.unit_price) || 0,
         unit_price: Number(f.unit_price) || 0,
         stock_quantity: st,
@@ -2075,6 +2124,8 @@ app.get('/api/flowers/:id', async (req, res) => {
         COALESCE(reviews.avg_rating, 0.0) AS avg_rating,
         COALESCE(reviews.review_count, 0) AS review_count
       FROM flowers f
+      LEFT JOIN suppliers s ON f.supplier_id = s.supplier_id
+      LEFT JOIN users u_sup ON f.supplier_id = u_sup.user_id
       LEFT JOIN inventory i ON f.flower_id = i.flower_id
       LEFT JOIN (
         SELECT flower_id, COALESCE(SUM(quantity), 0) AS sold_count
@@ -2875,6 +2926,8 @@ app.get('/api/supplier/stock', async (req, res) => {
              COALESCE(i.reorder_level, 30) AS reorder_level,
              i.last_restocked
       FROM flowers f
+      LEFT JOIN suppliers s ON f.supplier_id = s.supplier_id
+      LEFT JOIN users u_sup ON f.supplier_id = u_sup.user_id
       LEFT JOIN inventory i ON f.flower_id = i.flower_id
       ${whereSql}
       ORDER BY f.name ASC
@@ -4822,9 +4875,15 @@ app.get('/api/suppliers', async (req, res) => {
         s.reg_payment_date,
         s.registered_date,
         COALESCE(sf_agg.declared_stems, 0) AS declared_stems,
-        COALESCE(sf_agg.flower_variety_count, 0) AS flower_variety_count
+        COALESCE(sf_agg.flower_variety_count, 0) AS flower_variety_count,
+        COALESCE(fl_agg.flower_count, sf_agg.flower_variety_count, 0) AS flower_count
       FROM suppliers s
       JOIN users u ON s.supplier_id = u.user_id
+      LEFT JOIN (
+        SELECT supplier_id, COUNT(*) AS flower_count
+        FROM flowers
+        GROUP BY supplier_id
+      ) fl_agg ON fl_agg.supplier_id = s.supplier_id
       LEFT JOIN (
         SELECT supplier_user_id,
                SUM(supply_capacity) AS declared_stems,
@@ -5404,62 +5463,54 @@ app.post('/api/forecasts/predict', async (req, res) => {
         ORDER BY f.flower_id ASC
       `);
 
-      items = await Promise.all(
-        flowers.map(async (fl) => {
-          try {
-            const pred = await axios.post(`${ML_SERVICE_URL}/api/predict`, {
-              flower_type: fl.name || fl.category || 'Rose',
-              flower_variety: 'Standard',
-              flower_color: fl.color || 'White',
-              season_event,
-              price_per_unit: Number(fl.unit_price) || 300,
-              date: targetDate,
-              horizon: Number(horizon) || 7
-            }, { timeout: 10000 });
+      const batchPayload = flowers.map((fl) => ({
+        flower_id: fl.flower_id,
+        flower_type: fl.name || fl.category || 'Rose',
+        flower_variety: fl.category || 'Standard',
+        flower_color: fl.color || 'White',
+        price_per_unit: Number(fl.unit_price) || 300
+      }));
 
-            const predictedDemand = Number(pred.data?.predicted_demand_quantity || pred.data?.predictedBunches || 0);
-            const recommendedStock = Number(pred.data?.recommended_stock || Math.ceil(predictedDemand * 1.15));
-            const currentStock = Number(fl.current_stock || 0);
-            const deficit = Math.max(0, recommendedStock - currentStock);
+      let predById = new Map();
+      try {
+        const batchRes = await axios.post(`${ML_SERVICE_URL}/api/predict-batch`, {
+          season_event,
+          date: targetDate,
+          horizon: Number(horizon) || 7,
+          flowers: batchPayload
+        }, { timeout: 20000 });
+        for (const r of (batchRes.data?.results || [])) {
+          predById.set(Number(r.flower_id), r);
+        }
+      } catch (batchErr) {
+        console.error('ML Batch Predict fallback:', batchErr.message);
+      }
 
-            return {
-              flower_id: fl.flower_id,
-              name: fl.name,
-              category: fl.category || 'Cut Flower',
-              color: fl.color || 'Mixed',
-              unit_price: Number(fl.unit_price || 0),
-              current_stock: currentStock,
-              predicted_demand: predictedDemand,
-              recommended_stock: recommendedStock,
-              deficit,
-              has_deficit: deficit > 0,
-              supplier_id: fl.supplier_id,
-              supplier_name: fl.supplier_name,
-              growth_rate: pred.data?.growthRate || '',
-              accuracy: pred.data?.accuracy || '95.2%',
-              forecastBreakdown: pred.data?.forecastBreakdown || []
-            };
-          } catch (_) {
-            const currentStock = Number(fl.current_stock || 0);
-            return {
-              flower_id: fl.flower_id,
-              name: fl.name,
-              category: fl.category || 'Cut Flower',
-              color: fl.color || 'Mixed',
-              unit_price: Number(fl.unit_price || 0),
-              current_stock: currentStock,
-              predicted_demand: currentStock,
-              deficit: 0,
-              has_deficit: false,
-              supplier_id: fl.supplier_id,
-              supplier_name: fl.supplier_name,
-              growth_rate: '',
-              accuracy: '95.2%',
-              forecastBreakdown: []
-            };
-          }
-        })
-      );
+      items = flowers.map((fl) => {
+        const pred = predById.get(Number(fl.flower_id));
+        const currentStock = Number(fl.current_stock || 0);
+        const predictedDemand = pred ? Number(pred.predicted_demand_quantity || 0) : currentStock;
+        const recommendedStock = pred ? Number(pred.recommended_stock || Math.ceil(predictedDemand * 1.15)) : currentStock;
+        const deficit = pred ? Math.max(0, recommendedStock - currentStock) : 0;
+
+        return {
+          flower_id: fl.flower_id,
+          name: fl.name,
+          category: fl.category || 'Cut Flower',
+          color: fl.color || 'Mixed',
+          unit_price: Number(fl.unit_price || 0),
+          current_stock: currentStock,
+          predicted_demand: predictedDemand,
+          recommended_stock: recommendedStock,
+          deficit,
+          has_deficit: deficit > 0,
+          supplier_id: fl.supplier_id,
+          supplier_name: fl.supplier_name,
+          growth_rate: pred?.growthRate || mlRes.data?.growthRate || '',
+          accuracy: pred?.accuracy || mlRes.data?.accuracy || 'N/A',
+          forecastBreakdown: pred?.forecastBreakdown || []
+        };
+      });
     }
 
     return res.json({
@@ -5566,7 +5617,7 @@ app.post('/api/forecasts/save', async (req, res) => {
             [supId, msg]
           );
           if (nIns && nIns.insertId) {
-            await pool.query('UPDATE notifications SET id = ? WHERE notification_id = ?', [nIns.insertId, nIns.insertId]).catch(() => {});
+            await pool.query('UPDATE notifications SET id = ? WHERE notification_id = ?', [nIns.insertId, nIns.insertId]).catch(() => { });
           }
         } catch (_) {
           try {
@@ -5584,6 +5635,501 @@ app.post('/api/forecasts/save', async (req, res) => {
   } catch (error) {
     console.error('Save Forecast Error:', error);
     return res.status(500).json({ success: false, message: 'Failed to save forecasts', error: error.message });
+  }
+});
+
+// ============================================================
+// WAREHOUSE INVENTORY ENDPOINTS (Business Officer Dashboard & Inventory)
+// ============================================================
+app.get('/api/inventory', async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        COALESCE(inv.inventory_id, f.flower_id) AS inventory_id,
+        f.flower_id,
+        f.name,
+        f.name AS flower_name,
+        f.category,
+        f.color,
+        f.unit_price,
+        COALESCE(f.stock_quantity, inv.stock_quantity, f.stock, 0) AS stock_quantity,
+        COALESCE(inv.reorder_level, 50) AS reorder_level,
+        inv.last_restocked,
+        f.supplier_id,
+        COALESCE(s.supplier_name, u.name, 'Partner Farm') AS supplier_name
+      FROM flowers f
+      LEFT JOIN (
+        SELECT flower_id, MAX(inventory_id) AS inventory_id, MAX(stock_quantity) AS stock_quantity,
+               MAX(reorder_level) AS reorder_level, MAX(last_restocked) AS last_restocked
+        FROM inventory
+        GROUP BY flower_id
+      ) inv ON inv.flower_id = f.flower_id
+      LEFT JOIN suppliers s ON s.supplier_id = f.supplier_id
+      LEFT JOIN users u ON u.user_id = f.supplier_id
+      ORDER BY f.flower_id ASC
+    `);
+    return res.json({ success: true, count: rows.length, inventory: rows, data: rows });
+  } catch (error) {
+    console.error('Get Inventory Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to fetch inventory', error: error.message });
+  }
+});
+
+app.put(['/api/inventory/:flowerId', '/api/inventory/:flowerId/update'], async (req, res) => {
+  const fId = parseInt(req.params.flowerId, 10);
+  const stockQty = Math.max(0, parseInt(req.body?.stock_quantity ?? 0, 10) || 0);
+  const reorderLvl = Math.max(1, parseInt(req.body?.reorder_level ?? 50, 10) || 50);
+
+  if (isNaN(fId) || fId <= 0) {
+    return res.status(400).json({ success: false, message: 'Valid flowerId is required.' });
+  }
+
+  try {
+    await pool.query(
+      'INSERT INTO inventory (flower_id, stock_quantity, reorder_level) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE stock_quantity = VALUES(stock_quantity), reorder_level = VALUES(reorder_level), last_restocked = CURRENT_TIMESTAMP',
+      [fId, stockQty, reorderLvl]
+    );
+    await pool.query('UPDATE flowers SET stock_quantity = ?, stock = ? WHERE flower_id = ?', [stockQty, stockQty, fId]);
+
+    return res.json({
+      success: true,
+      message: 'Inventory updated successfully.',
+      flower_id: fId,
+      stock_quantity: stockQty,
+      reorder_level: reorderLvl
+    });
+  } catch (error) {
+    console.error('Update Inventory Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to update inventory', error: error.message });
+  }
+});
+
+// ============================================================
+// ML RETRAINING & AUTOMATED PROCUREMENT ORDER ENDPOINTS
+// ============================================================
+app.post('/api/forecasts/retrain', async (req, res) => {
+  try {
+    const [orderRows] = await pool.query(`
+      SELECT
+        DATE_FORMAT(o.order_date, '%Y-%m-%d') AS order_date,
+        f.name AS flower_type,
+        COALESCE(f.category, 'Standard') AS flower_variety,
+        COALESCE(f.color, 'White') AS flower_color,
+        oi.quantity AS quantity,
+        COALESCE(oi.price, f.unit_price, 320) AS unit_price
+      FROM order_items oi
+      JOIN orders o ON o.order_id = oi.order_id
+      JOIN flowers f ON f.flower_id = oi.flower_id
+      WHERE UPPER(COALESCE(o.status, '')) != 'CANCELLED'
+      ORDER BY o.order_date DESC
+      LIMIT 2000
+    `);
+
+    const mlRes = await axios.post(`${ML_SERVICE_URL}/api/retrain`, {
+      records: orderRows
+    }, { timeout: 30000 });
+
+    return res.json({
+      success: true,
+      message: mlRes.data?.message || 'ML model retrained with live database orders.',
+      data: mlRes.data
+    });
+  } catch (error) {
+    console.error('ML Retrain Error:', error.message);
+    return res.status(502).json({
+      success: false,
+      message: 'Failed to retrain ML model. Ensure ml_service/app.py is running on port 5002.',
+      error: error.message
+    });
+  }
+});
+
+app.post('/api/forecasts/create-purchase-order', async (req, res) => {
+  const { flower_id, supplier_id, quantity, unit_price, season_event, flower_name } = req.body || {};
+  const fId = parseInt(flower_id, 10);
+  const sId = parseInt(supplier_id, 10);
+  const qty = Math.max(1, parseInt(quantity, 10) || 1);
+  const price = Math.max(0, Number(unit_price) || 0);
+
+  if (isNaN(fId) || fId <= 0) {
+    return res.status(400).json({ success: false, message: 'Valid flower_id is required.' });
+  }
+  if (isNaN(sId) || sId <= 0) {
+    return res.status(400).json({ success: false, message: 'Valid supplier_id is required.' });
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    let [invRows] = await conn.query('SELECT inventory_id FROM inventory WHERE flower_id = ? LIMIT 1', [fId]);
+    let inventoryId = invRows.length > 0 ? invRows[0].inventory_id : null;
+    if (!inventoryId) {
+      const [invIns] = await conn.query(
+        'INSERT INTO inventory (flower_id, stock_quantity, reorder_level) VALUES (?, 0, 50)',
+        [fId]
+      );
+      inventoryId = invIns.insertId;
+    }
+
+    const [poIns] = await conn.query(
+      "INSERT INTO place_orders (inventory_id, quantity, unit_price, status) VALUES (?, ?, ?, 'PENDING')",
+      [inventoryId, qty, price]
+    );
+    const placeOrderId = poIns.insertId;
+
+    await conn.query(
+      "INSERT INTO supplier_place_orders (supplier_id, place_order_id, status) VALUES (?, ?, 'PENDING')",
+      [sId, placeOrderId]
+    );
+
+    const msg = `Procurement Purchase Order #PO-${placeOrderId}: Please supply ${qty} stems of ${flower_name || 'Flower #' + fId} for ${season_event || 'Upcoming Demand'}.`;
+    try {
+      await conn.query(
+        "INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, 'SUPPLIER', 'New Procurement Order', ?, 'PROCUREMENT', 'UNREAD', 0)",
+        [sId, msg]
+      );
+    } catch (_) { }
+
+    await conn.commit();
+    return res.status(201).json({
+      success: true,
+      message: `Procurement Order #PO-${placeOrderId} created and dispatched to supplier.`,
+      place_order_id: placeOrderId,
+      supplier_id: sId,
+      flower_id: fId,
+      quantity: qty
+    });
+  } catch (error) {
+    await conn.rollback();
+    console.error('Create Purchase Order Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to create purchase order', error: error.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// ============================================================
+// BUSINESS OFFICER EXTENDED ENDPOINTS (9 Officer Screens)
+// ============================================================
+app.get('/api/officer/supplier-capacity', async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        sf.id,
+        sf.supplier_user_id AS supplier_id,
+        COALESCE(s.supplier_name, u.name, 'Partner Farm') AS supplier_name,
+        COALESCE(s.supplier_code, CONCAT('SUP-2026-', LPAD(sf.supplier_user_id, 4, '0'))) AS supplier_code,
+        COALESCE(s.farm_location, s.city, 'Nuwara Eliya') AS farm_location,
+        COALESCE(s.monthly_capacity, 15000) AS monthly_capacity,
+        COALESCE(s.is_approved, 0) AS is_approved,
+        sf.flower_id,
+        COALESCE(NULLIF(TRIM(sf.flower_name), ''), f.name, 'Cut Flower') AS flower_name,
+        COALESCE(f.category, 'Cut Flower') AS category,
+        COALESCE(f.color, 'Mixed') AS color,
+        sf.supply_capacity,
+        COALESCE(f.stock_quantity, f.stock, 0) AS current_warehouse_stock,
+        sf.updated_at
+      FROM supplier_flowers sf
+      LEFT JOIN suppliers s ON s.supplier_id = sf.supplier_user_id
+      LEFT JOIN users u ON u.user_id = sf.supplier_user_id
+      LEFT JOIN flowers f ON f.flower_id = sf.flower_id
+      ORDER BY sf.updated_at DESC, sf.supply_capacity DESC
+    `);
+    return res.json({ success: true, count: rows.length, data: rows });
+  } catch (error) {
+    console.error('Supplier Capacity Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load supplier capacity', error: error.message });
+  }
+});
+
+app.get('/api/officer/stock-history', async (req, res) => {
+  try {
+    const [inbound] = await pool.query(`
+      SELECT
+        CONCAT('PO-', po.place_order_id) AS ref_code,
+        'INBOUND' AS movement_type,
+        COALESCE(f.name, 'Flower Batch') AS flower_name,
+        COALESCE(f.category, 'Cut Flower') AS category,
+        po.quantity AS quantity,
+        COALESCE(s.supplier_name, u.name, 'Partner Farm') AS party_name,
+        po.status AS status,
+        po.order_date AS movement_date
+      FROM place_orders po
+      JOIN inventory inv ON inv.inventory_id = po.inventory_id
+      JOIN flowers f ON f.flower_id = inv.flower_id
+      LEFT JOIN supplier_place_orders spo ON spo.place_order_id = po.place_order_id
+      LEFT JOIN suppliers s ON s.supplier_id = spo.supplier_id
+      LEFT JOIN users u ON u.user_id = spo.supplier_id
+      ORDER BY po.order_date DESC
+      LIMIT 100
+    `);
+
+    const [outbound] = await pool.query(`
+      SELECT
+        COALESCE(o.order_code, CONCAT('ORD-', o.order_id)) AS ref_code,
+        'OUTBOUND' AS movement_type,
+        COALESCE(f.name, 'Flower Batch') AS flower_name,
+        COALESCE(f.category, 'Cut Flower') AS category,
+        oi.quantity AS quantity,
+        COALESCE(c.customer_name, u.name, 'Wholesale Customer') AS party_name,
+        o.status AS status,
+        o.order_date AS movement_date
+      FROM order_items oi
+      JOIN orders o ON o.order_id = oi.order_id
+      JOIN flowers f ON f.flower_id = oi.flower_id
+      LEFT JOIN customers c ON c.customer_id = o.customer_id
+      LEFT JOIN users u ON u.user_id = o.customer_id
+      ORDER BY o.order_date DESC
+      LIMIT 150
+    `);
+
+    const combined = [...inbound, ...outbound].sort(
+      (a, b) => new Date(b.movement_date || 0) - new Date(a.movement_date || 0)
+    );
+    return res.json({ success: true, count: combined.length, data: combined });
+  } catch (error) {
+    console.error('Stock History Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load stock movement history', error: error.message });
+  }
+});
+
+app.get('/api/officer/supplier-matching', async (req, res) => {
+  try {
+    const [flowers] = await pool.query(`
+      SELECT
+        f.flower_id,
+        f.name AS flower_name,
+        COALESCE(f.category, 'Cut Flower') AS category,
+        COALESCE(f.color, 'Mixed') AS color,
+        COALESCE(f.unit_price, 300) AS unit_price,
+        COALESCE(f.stock_quantity, inv.stock_quantity, f.stock, 0) AS current_stock,
+        COALESCE(inv.reorder_level, 50) AS reorder_level,
+        COALESCE(df.predicted_demand, 0) AS predicted_demand
+      FROM flowers f
+      LEFT JOIN (
+        SELECT flower_id, MAX(stock_quantity) AS stock_quantity, MAX(reorder_level) AS reorder_level
+        FROM inventory GROUP BY flower_id
+      ) inv ON inv.flower_id = f.flower_id
+      LEFT JOIN (
+        SELECT flower_id, MAX(predicted_demand) AS predicted_demand
+        FROM demand_forecasts GROUP BY flower_id
+      ) df ON df.flower_id = f.flower_id
+      ORDER BY f.flower_id ASC
+    `);
+
+    const [suppliers] = await pool.query(`
+      SELECT
+        sf.supplier_user_id AS supplier_id,
+        sf.flower_id,
+        sf.supply_capacity,
+        COALESCE(s.supplier_name, u.name, 'Partner Farm') AS supplier_name,
+        COALESCE(s.farm_location, s.city, 'Nuwara Eliya') AS farm_location,
+        COALESCE(s.is_approved, 0) AS is_approved
+      FROM supplier_flowers sf
+      LEFT JOIN suppliers s ON s.supplier_id = sf.supplier_user_id
+      LEFT JOIN users u ON u.user_id = sf.supplier_user_id
+      ORDER BY sf.supply_capacity DESC
+    `);
+
+    const [fallbackSuppliers] = await pool.query(`
+      SELECT
+        s.supplier_id,
+        COALESCE(s.supplier_name, u.name, 'Partner Farm') AS supplier_name,
+        COALESCE(s.farm_location, s.city, 'Nuwara Eliya') AS farm_location,
+        COALESCE(s.monthly_capacity, 1000) AS supply_capacity,
+        COALESCE(s.is_approved, 0) AS is_approved
+      FROM suppliers s
+      LEFT JOIN users u ON u.user_id = s.supplier_id
+      WHERE s.is_approved = 1
+      ORDER BY s.monthly_capacity DESC
+    `);
+
+    const matched = flowers.map((fl) => {
+      const targetNeed = Math.max(Number(fl.predicted_demand || 0), Number(fl.reorder_level || 50));
+      const shortage = Math.max(0, targetNeed - Number(fl.current_stock || 0));
+      const candidates = suppliers.filter((s) => Number(s.flower_id) === Number(fl.flower_id));
+      const best = candidates[0] || fallbackSuppliers[0] || null;
+      return {
+        ...fl,
+        target_need: targetNeed,
+        shortage,
+        recommended_supplier_id: best ? best.supplier_id : null,
+        recommended_supplier_name: best ? best.supplier_name : 'No Approved Supplier',
+        farm_location: best ? best.farm_location : '-',
+        supplier_capacity: best ? Number(best.supply_capacity || 0) : 0,
+        candidates: candidates.length > 0 ? candidates : fallbackSuppliers.slice(0, 3)
+      };
+    });
+
+    return res.json({ success: true, count: matched.length, data: matched });
+  } catch (error) {
+    console.error('Supplier Matching Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to run supplier matching', error: error.message });
+  }
+});
+
+app.get('/api/officer/sales-analytics', async (req, res) => {
+  try {
+    const [byCategory] = await pool.query(`
+      SELECT
+        COALESCE(f.category, 'Cut Flower') AS category,
+        SUM(oi.quantity) AS stems_sold,
+        SUM(oi.quantity * COALESCE(oi.price, f.unit_price, 0)) AS revenue
+      FROM order_items oi
+      JOIN orders o ON o.order_id = oi.order_id
+      JOIN flowers f ON f.flower_id = oi.flower_id
+      WHERE UPPER(COALESCE(o.status, '')) != 'CANCELLED'
+      GROUP BY COALESCE(f.category, 'Cut Flower')
+      ORDER BY revenue DESC
+    `);
+
+    const [byMonth] = await pool.query(`
+      SELECT
+        DATE_FORMAT(o.order_date, '%Y-%m') AS month_key,
+        DATE_FORMAT(o.order_date, '%b %Y') AS month_label,
+        COUNT(DISTINCT o.order_id) AS order_count,
+        COALESCE(SUM(oi.quantity * oi.price), 0) AS revenue
+      FROM orders o
+      LEFT JOIN order_items oi ON oi.order_id = o.order_id
+      WHERE UPPER(COALESCE(o.status, '')) != 'CANCELLED'
+      GROUP BY DATE_FORMAT(o.order_date, '%Y-%m'), DATE_FORMAT(o.order_date, '%b %Y')
+      ORDER BY month_key ASC
+      LIMIT 12
+    `);
+
+    const [topFlowers] = await pool.query(`
+      SELECT
+        f.flower_id,
+        f.name AS flower_name,
+        COALESCE(f.category, 'Cut Flower') AS category,
+        SUM(oi.quantity) AS total_qty,
+        SUM(oi.quantity * COALESCE(oi.price, f.unit_price, 0)) AS total_revenue
+      FROM order_items oi
+      JOIN orders o ON o.order_id = oi.order_id
+      JOIN flowers f ON f.flower_id = oi.flower_id
+      WHERE UPPER(COALESCE(o.status, '')) != 'CANCELLED'
+      GROUP BY f.flower_id, f.name, f.category
+      ORDER BY total_revenue DESC
+      LIMIT 10
+    `);
+
+    return res.json({
+      success: true,
+      data: { byCategory, byMonth, topFlowers }
+    });
+  } catch (error) {
+    console.error('Sales Analytics Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load sales analytics', error: error.message });
+  }
+});
+
+app.get('/api/expenses', async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        e.expense_id,
+        e.officer_id,
+        COALESCE(u.name, 'Business Officer') AS officer_name,
+        e.description,
+        e.amount,
+        e.expense_date
+      FROM expenses e
+      LEFT JOIN users u ON u.user_id = e.officer_id
+      ORDER BY e.expense_date DESC, e.expense_id DESC
+    `);
+    return res.json({ success: true, count: rows.length, data: rows });
+  } catch (error) {
+    console.error('Get Expenses Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to fetch expenses', error: error.message });
+  }
+});
+
+app.post('/api/expenses', async (req, res) => {
+  const { officer_id = 2, description, amount } = req.body || {};
+  const cleanDesc = String(description || '').trim();
+  const cleanAmt = parseFloat(amount);
+  const offId = parseInt(officer_id, 10) || 2;
+
+  if (!cleanDesc) {
+    return res.status(400).json({ success: false, message: 'Description is required.' });
+  }
+  if (!Number.isFinite(cleanAmt) || cleanAmt <= 0) {
+    return res.status(400).json({ success: false, message: 'Valid positive amount is required.' });
+  }
+
+  try {
+    const [ins] = await pool.query(
+      'INSERT INTO expenses (officer_id, description, amount) VALUES (?, ?, ?)',
+      [offId, cleanDesc, cleanAmt]
+    );
+    return res.status(201).json({
+      success: true,
+      message: 'Operational expense recorded.',
+      data: { expense_id: ins.insertId, officer_id: offId, description: cleanDesc, amount: cleanAmt }
+    });
+  } catch (error) {
+    console.error('Create Expense Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to create expense', error: error.message });
+  }
+});
+
+app.delete('/api/expenses/:id', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id) || id <= 0) {
+    return res.status(400).json({ success: false, message: 'Invalid expense ID.' });
+  }
+  try {
+    await pool.query('DELETE FROM expenses WHERE expense_id = ?', [id]);
+    return res.json({ success: true, message: 'Expense deleted.' });
+  } catch (error) {
+    console.error('Delete Expense Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to delete expense', error: error.message });
+  }
+});
+
+app.get('/api/supplier-payments', async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        sp.supplier_payment_id,
+        sp.place_order_id,
+        sp.order_id,
+        o.order_code,
+        sp.supplier_id,
+        COALESCE(s.supplier_name, u.name, 'Partner Farm') AS supplier_name,
+        COALESCE(s.supplier_code, CONCAT('SUP-2026-', LPAD(sp.supplier_id, 4, '0'))) AS supplier_code,
+        sp.amount,
+        sp.payment_method,
+        sp.reference_note,
+        sp.payment_date,
+        sp.status
+      FROM supplier_payments sp
+      LEFT JOIN suppliers s ON s.supplier_id = sp.supplier_id
+      LEFT JOIN users u ON u.user_id = sp.supplier_id
+      LEFT JOIN orders o ON o.order_id = sp.order_id
+      ORDER BY sp.payment_date DESC, sp.supplier_payment_id DESC
+    `);
+    return res.json({ success: true, count: rows.length, data: rows });
+  } catch (error) {
+    console.error('Get Supplier Payments Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to fetch supplier payments', error: error.message });
+  }
+});
+
+app.patch('/api/notifications/:id/read', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id) || id <= 0) {
+    return res.status(400).json({ success: false, message: 'Invalid notification ID.' });
+  }
+  try {
+    await pool.query(
+      "UPDATE notifications SET is_read = 1, status = 'READ' WHERE notification_id = ? OR id = ?",
+      [id, id]
+    );
+    return res.json({ success: true, message: 'Notification marked as read.' });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to update notification', error: error.message });
   }
 });
 
