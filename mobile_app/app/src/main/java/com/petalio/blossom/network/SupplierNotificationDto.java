@@ -51,6 +51,18 @@ public class SupplierNotificationDto {
     @SerializedName("flower_name")
     private String flowerName;
 
+    @SerializedName("review_id")
+    private Integer reviewId;
+
+    @SerializedName("rating")
+    private int rating;
+
+    @SerializedName("review_comment")
+    private String reviewComment;
+
+    @SerializedName("review_date")
+    private String reviewDate;
+
     @SerializedName("stock_quantity")
     private Integer stockQuantity;
 
@@ -91,6 +103,10 @@ public class SupplierNotificationDto {
     public String getStatus() { return status != null ? status : ""; }
     public Integer getFlowerId() { return flowerId; }
     public String getFlowerName() { return flowerName != null ? flowerName : ""; }
+    public Integer getReviewId() { return reviewId; }
+    public int getRating() { return rating; }
+    public String getReviewComment() { return reviewComment != null ? reviewComment : ""; }
+    public String getReviewDate() { return reviewDate != null ? reviewDate : ""; }
     public Integer getStockQuantity() { return stockQuantity; }
     public Integer getReorderLevel() { return reorderLevel; }
     public String getPaymentMethod() { return paymentMethod != null ? paymentMethod : ""; }

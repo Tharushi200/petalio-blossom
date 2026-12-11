@@ -165,7 +165,23 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
             intent.putExtra("delivery_date", item.getDeliveryDate());
             intent.putExtra("status", item.getStatus());
             startActivity(intent);
-        } else if ("PAYMENT".equals(type)) {
+        } else if ("REVIEW".equals(type)) {
+            Intent intent = new Intent(this, SupplierReviewDetailActivity.class);
+            if (item.getReviewId() != null) {
+                intent.putExtra("review_id", item.getReviewId());
+            }
+            if (item.getFlowerId() != null) {
+                intent.putExtra("flower_id", item.getFlowerId());
+            }
+            intent.putExtra("flower_name", item.getFlowerName());
+            intent.putExtra("order_code", item.getOrderNumber());
+            intent.putExtra("customer_name", item.getCustomerName());
+            intent.putExtra("rating", item.getRating());
+            intent.putExtra("review_comment", item.getReviewComment());
+            intent.putExtra("review_date", !item.getReviewDate().isEmpty() ? item.getReviewDate() : item.getCreatedAt());
+            intent.putExtra("fallback_message", item.getMessage());
+            startActivity(intent);
+        } else if ("PAYMENT".equals(type) || "PAYOUT".equals(type)) {
             openSupplierMain(3); // Demand & Payments tab
         } else if ("FORECAST".equals(type)) {
             startActivity(new Intent(this, SupplierForecastsActivity.class));

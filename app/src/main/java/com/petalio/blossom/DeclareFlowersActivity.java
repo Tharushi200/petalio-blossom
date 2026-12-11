@@ -51,7 +51,7 @@ public class DeclareFlowersActivity extends AppCompatActivity {
     private ProgressBar pbLoading;
     private TextView tvEmpty, btnVarietyDropdown;
     private AutoCompleteTextView etFlowerType;
-    private EditText etSupplyCapacity;
+    private EditText etSupplyCapacity, etSupplyPrice;
     private Button btnSaveFlowerType;
 
     private int loggedInUserId = -1;
@@ -81,6 +81,7 @@ public class DeclareFlowersActivity extends AppCompatActivity {
         etFlowerType = findViewById(R.id.etFlowerType);
         btnVarietyDropdown = findViewById(R.id.btnVarietyDropdown);
         etSupplyCapacity = findViewById(R.id.etSupplyCapacity);
+        etSupplyPrice = findViewById(R.id.etSupplyPrice);
         btnSaveFlowerType = findViewById(R.id.btnSaveFlowerType);
     }
 
@@ -102,6 +103,13 @@ public class DeclareFlowersActivity extends AppCompatActivity {
             }
         });
         etFlowerType.setOnItemClickListener((parent, view, position, id) -> {
+            String picked = (String) parent.getItemAtPosition(position);
+            if (picked != null && etSupplyPrice != null) {
+                Double suggested = flowerPriceMap.get(picked.toLowerCase(Locale.US));
+                if (suggested != null && suggested > 0) {
+                    etSupplyPrice.setText(String.valueOf((int) Math.round(suggested)));
+                }
+            }
             if (etSupplyCapacity != null) {
                 etSupplyCapacity.requestFocus();
             }
@@ -342,6 +350,11 @@ public class DeclareFlowersActivity extends AppCompatActivity {
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(dp20, dp12, dp20, 0);
 
+        TextView lblCap = new TextView(this);
+        lblCap.setText("Supply Capacity (stems / cycle)");
+        lblCap.setTextSize(12);
+        container.addView(lblCap);
+
         EditText etCap = new EditText(this);
         etCap.setInputType(InputType.TYPE_CLASS_NUMBER);
         etCap.setHint("Stems per harvest cycle");
@@ -349,11 +362,27 @@ public class DeclareFlowersActivity extends AppCompatActivity {
         etCap.setSelection(etCap.getText().length());
         container.addView(etCap);
 
+        TextView lblPrice = new TextView(this);
+        lblPrice.setText("Unit Price (Rs. / stem)");
+        lblPrice.setTextSize(12);
+        lblPrice.setPadding(0, dp12, 0, 0);
+        container.addView(lblPrice);
+
+        EditText etPrice = new EditText(this);
+        etPrice.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        etPrice.setHint("Price per stem (Rs.)");
+        if (flower.getUnitPrice() > 0) {
+            etPrice.setText(String.valueOf((int) Math.round(flower.getUnitPrice())));
+            etPrice.setSelection(etPrice.getText().length());
+        }
+        container.addView(etPrice);
+
         new AlertDialog.Builder(this)
-                .setTitle("Edit " + flower.getFlowerName() + " Capacity")
+                .setTitle("Edit " + flower.getFlowerName())
                 .setView(container)
                 .setPositiveButton("Update", (dialog, which) -> {
                     String val = etCap.getText() != null ? etCap.getText().toString().trim() : "";
+                    String priceVal = etPrice.getText() != null ? etPrice.getText().toString().trim() : "";
                     int newCap;
                     try {
                         newCap = Integer.parseInt(val);
@@ -362,17 +391,33 @@ public class DeclareFlowersActivity extends AppCompatActivity {
                         Toast.makeText(this, "Enter a valid positive stem capacity", Toast.LENGTH_SHORT).show();
                         return;
                     }
+                    double newPrice = flower.getUnitPrice();
+                    if (!TextUtils.isEmpty(priceVal)) {
+                        try {
+                            newPrice = Double.parseDouble(priceVal);
+                            if (newPrice <= 0) throw new NumberFormatException();
+                        } catch (NumberFormatException e) {
+                            Toast.makeText(this, "Enter a valid positive price", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                    }
+                    Map<String, Object> body = new HashMap<>();
+                    body.put("supply_capacity", newCap);
+                    if (newPrice > 0) {
+                        body.put("supply_price", newPrice);
+                    }
+                    final double updatedPrice = newPrice;
                     ApiClient.getApiService(getApplicationContext())
-                            .updateDeclaredFlower(loggedInUserId, flower.getId(), Collections.singletonMap("supply_capacity", newCap))
+                            .updateDeclaredFlower(loggedInUserId, flower.getId(), body)
                             .enqueue(new Callback<CommonResponse>() {
                                 @Override
                                 public void onResponse(@NonNull Call<CommonResponse> call, @NonNull Response<CommonResponse> response) {
                                     if (isFinishing() || isDestroyed()) return;
                                     if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
-                                        Toast.makeText(DeclareFlowersActivity.this, "Updated " + flower.getFlowerName() + " to " + newCap + " stems / cycle", Toast.LENGTH_SHORT).show();
+                                        Toast.makeText(DeclareFlowersActivity.this, "Updated " + flower.getFlowerName() + " (" + newCap + " stems · Rs. " + (int) Math.round(updatedPrice) + ")", Toast.LENGTH_SHORT).show();
                                         fetchDeclaredFlowers();
                                     } else {
-                                        Toast.makeText(DeclareFlowersActivity.this, "Failed to update capacity", Toast.LENGTH_SHORT).show();
+                                        Toast.makeText(DeclareFlowersActivity.this, "Failed to update supply details", Toast.LENGTH_SHORT).show();
                                     }
                                 }
 
@@ -427,6 +472,8 @@ public class DeclareFlowersActivity extends AppCompatActivity {
         }
         String flowerName = etFlowerType.getText() != null ? etFlowerType.getText().toString().trim() : "";
         String capacityStr = etSupplyCapacity.getText() != null ? etSupplyCapacity.getText().toString().trim() : "";
+        String priceStr = (etSupplyPrice != null && etSupplyPrice.getText() != null)
+                ? etSupplyPrice.getText().toString().trim() : "";
 
         if (TextUtils.isEmpty(flowerName)) {
             etFlowerType.setError("Please select or enter a flower variety");
@@ -450,13 +497,36 @@ public class DeclareFlowersActivity extends AppCompatActivity {
             return;
         }
 
+        String lookupKey = flowerName.toLowerCase(Locale.US);
+        double unitPrice;
+        if (!TextUtils.isEmpty(priceStr)) {
+            try {
+                unitPrice = Double.parseDouble(priceStr);
+                if (unitPrice <= 0) throw new NumberFormatException();
+            } catch (NumberFormatException e) {
+                if (etSupplyPrice != null) {
+                    etSupplyPrice.setError("Please enter a valid positive price");
+                    etSupplyPrice.requestFocus();
+                }
+                return;
+            }
+        } else {
+            unitPrice = flowerPriceMap.containsKey(lookupKey) ? flowerPriceMap.get(lookupKey) : 0.0;
+            if (unitPrice <= 0) {
+                if (etSupplyPrice != null) {
+                    etSupplyPrice.setError("Please enter your unit price (Rs. / stem)");
+                    etSupplyPrice.requestFocus();
+                }
+                return;
+            }
+        }
+
         btnSaveFlowerType.setEnabled(false);
         Toast.makeText(this, "Saving " + flowerName + " declaration...", Toast.LENGTH_SHORT).show();
 
         int finalCap = capacity;
-        String lookupKey = flowerName.toLowerCase(Locale.US);
-        double unitPrice = flowerPriceMap.containsKey(lookupKey) ? flowerPriceMap.get(lookupKey) : 0.0;
-        DeclareFlowerRequest req = new DeclareFlowerRequest(loggedInUserId, flowerName, finalCap, unitPrice);
+        double finalPrice = unitPrice;
+        DeclareFlowerRequest req = new DeclareFlowerRequest(loggedInUserId, flowerName, finalCap, finalPrice);
 
         ApiClient.getApiService(getApplicationContext())
                 .saveDeclaredFlower(loggedInUserId, req)
@@ -469,10 +539,12 @@ public class DeclareFlowersActivity extends AppCompatActivity {
                         if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
                             etFlowerType.setText("");
                             etSupplyCapacity.setText("");
+                            if (etSupplyPrice != null) etSupplyPrice.setText("");
                             etFlowerType.clearFocus();
                             etSupplyCapacity.clearFocus();
+                            if (etSupplyPrice != null) etSupplyPrice.clearFocus();
                             hideKeyboard();
-                            Toast.makeText(DeclareFlowersActivity.this, "" + flowerName + " (" + finalCap + " stems) declared successfully!", Toast.LENGTH_LONG).show();
+                            Toast.makeText(DeclareFlowersActivity.this, flowerName + " (" + finalCap + " stems · Rs. " + (int) Math.round(finalPrice) + ") declared successfully!", Toast.LENGTH_LONG).show();
                             fetchDeclaredFlowers();
                             fetchCatalogSuggestions();
                         } else {

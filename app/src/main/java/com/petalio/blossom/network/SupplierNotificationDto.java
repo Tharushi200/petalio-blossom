@@ -7,7 +7,11 @@ public class SupplierNotificationDto {
     private String type;
     private String badge;
     private String title;
+    @SerializedName("subtitle")
     private String subtitle;
+
+    @SerializedName("message")
+    private String message;
 
     @SerializedName("action_hint")
     private String actionHint;
@@ -47,6 +51,18 @@ public class SupplierNotificationDto {
     @SerializedName("flower_name")
     private String flowerName;
 
+    @SerializedName("review_id")
+    private Integer reviewId;
+
+    @SerializedName("rating")
+    private int rating;
+
+    @SerializedName("review_comment")
+    private String reviewComment;
+
+    @SerializedName("review_date")
+    private String reviewDate;
+
     @SerializedName("stock_quantity")
     private Integer stockQuantity;
 
@@ -66,7 +82,14 @@ public class SupplierNotificationDto {
     public String getType() { return type != null ? type : ""; }
     public String getBadge() { return badge != null ? badge : ""; }
     public String getTitle() { return title != null ? title : ""; }
-    public String getSubtitle() { return subtitle != null ? subtitle : ""; }
+    public String getSubtitle() {
+        if (subtitle != null && !subtitle.isEmpty()) return subtitle;
+        return message != null ? message : "";
+    }
+    public String getMessage() {
+        if (message != null && !message.isEmpty()) return message;
+        return subtitle != null ? subtitle : "";
+    }
     public String getActionHint() { return actionHint != null ? actionHint : ""; }
     public Integer getOrderId() { return orderId; }
     public String getOrderNumber() { return orderNumber != null ? orderNumber : ""; }
@@ -80,6 +103,10 @@ public class SupplierNotificationDto {
     public String getStatus() { return status != null ? status : ""; }
     public Integer getFlowerId() { return flowerId; }
     public String getFlowerName() { return flowerName != null ? flowerName : ""; }
+    public Integer getReviewId() { return reviewId; }
+    public int getRating() { return rating; }
+    public String getReviewComment() { return reviewComment != null ? reviewComment : ""; }
+    public String getReviewDate() { return reviewDate != null ? reviewDate : ""; }
     public Integer getStockQuantity() { return stockQuantity; }
     public Integer getReorderLevel() { return reorderLevel; }
     public String getPaymentMethod() { return paymentMethod != null ? paymentMethod : ""; }

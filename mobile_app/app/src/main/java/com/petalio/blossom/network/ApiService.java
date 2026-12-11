@@ -165,7 +165,7 @@ public interface ApiService {
     Call<CommonResponse> saveDeclaredFlower(@Path("userId") int userId, @Body DeclareFlowerRequest request);
 
     @PUT("suppliers/{userId}/declared-flowers/{id}")
-    Call<CommonResponse> updateDeclaredFlower(@Path("userId") int userId, @Path("id") int declarationId, @Body Map<String, Integer> body);
+    Call<CommonResponse> updateDeclaredFlower(@Path("userId") int userId, @Path("id") int declarationId, @Body Map<String, Object> body);
 
     @DELETE("suppliers/{userId}/declared-flowers/{id}")
     Call<CommonResponse> deleteDeclaredFlower(@Path("userId") int userId, @Path("id") int declarationId);

@@ -51,11 +51,11 @@ public class SupplierNotificationsAdapter extends RecyclerView.Adapter<SupplierN
         String badge = item.getBadge();
         holder.tvBadge.setText(badge.isEmpty() ? "Alert" : badge);
 
-        if ("ORDER_REQUEST".equals(type)) {
+        if ("ORDER_REQUEST".equals(type) || "REVIEW".equals(type)) {
             holder.tvBadge.setBackgroundResource(R.drawable.bg_badge_pending_amber);
             holder.tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.gold_loyalty));
             holder.tvHint.setTextColor(ContextCompat.getColor(ctx, R.color.primary_forest));
-        } else if ("PAYMENT".equals(type)) {
+        } else if ("PAYMENT".equals(type) || "PAYOUT".equals(type)) {
             holder.tvBadge.setBackgroundResource(R.drawable.bg_badge_in_stock);
             holder.tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.badge_in_stock_text));
             holder.tvHint.setTextColor(ContextCompat.getColor(ctx, R.color.accent_leaf_green));
