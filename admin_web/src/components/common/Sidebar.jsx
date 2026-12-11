@@ -37,6 +37,7 @@ const ADMIN_NAV_ITEMS = [
   { path: '/admin/customers', label: 'Customer Registry', icon: Star },
   { path: '/admin/suppliers', label: 'Supplier Directory', icon: Flower2 },
   { path: '/admin/staff', label: 'Staff Management', icon: ShieldCheck },
+  { path: '/admin/reviews', label: 'Customer Reviews', icon: Star },
   { path: '/admin/reports', label: 'Reports', icon: FileText }
 ];
 
@@ -50,6 +51,7 @@ const OFFICER_NAV_ITEMS = [
   { path: '/officer/deliveries', label: 'Deliveries', icon: Truck },
   { path: '/officer/invoices', label: 'Invoices', icon: Receipt },
   { path: '/officer/forecasting', label: 'Demand Forecasting', icon: Brain, badge: 'ML' },
+  { path: '/officer/reviews', label: 'Customer Reviews', icon: Star },
   { path: '/officer/reports', label: 'Reports', icon: FileText }
 ];
 

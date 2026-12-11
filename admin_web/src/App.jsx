@@ -55,6 +55,7 @@ export default function App() {
             <Route path="customers" element={<CustomerRegistry />} />
             <Route path="suppliers" element={<AdminSuppliers />} />
             <Route path="staff" element={<StaffManagement />} />
+            <Route path="reviews" element={<CustomerReviews />} />
             <Route path="reports" element={<AdminReports />} />
           </Route>
 

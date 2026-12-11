@@ -294,7 +294,8 @@ const INITIAL_INVENTORY = [
 ];
 
 export default function Inventory() {
-  const [items, setItems] = useState(INITIAL_INVENTORY);
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [isLiveConnected, setIsLiveConnected] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'IN_STOCK' | 'LOW_STOCK'
@@ -314,30 +315,69 @@ export default function Inventory() {
   // ── Fetch Live Inventory from MySQL ─────────────────────────────────────────
   useEffect(() => {
     let isMounted = true;
-    api.getInventory()
-      .then((res) => {
+    const presetById = new Map(INITIAL_INVENTORY.map((p) => [p.id, p]));
+    const fallbackImg = INITIAL_INVENTORY[0].image;
+
+    const resolveImgUrl = (url, flowerId) => {
+      if (url && typeof url === 'string' && url.trim()) {
+        const trimmed = url.trim()
+          .replace(/^http:\/\/(localhost|127\.0\.0\.1):5000\b/, 'http://localhost:5001');
+        if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+        return `http://localhost:5001${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+      }
+      return presetById.get(flowerId)?.image || fallbackImg;
+    };
+
+    Promise.all([
+      api.getInventory(),
+      api.getFlowers().catch(() => null)
+    ])
+      .then(([invRes, flowersRes]) => {
         if (!isMounted) return;
-        if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
+        const rawList = Array.isArray(invRes?.data)
+          ? invRes.data
+          : Array.isArray(invRes?.inventory)
+            ? invRes.inventory
+            : [];
+
+        const flowerList = Array.isArray(flowersRes?.flowers)
+          ? flowersRes.flowers
+          : Array.isArray(flowersRes?.data)
+            ? flowersRes.data
+            : [];
+        const flowerMap = new Map(flowerList.map((f) => [f.flower_id ?? f.id, f]));
+
+        if (invRes && invRes.success) {
           setIsLiveConnected(true);
-          setItems((prev) =>
-            prev.map((item) => {
-              const live = res.data.find(
-                (d) => d.flower_id === item.id || d.flower?.name?.toLowerCase() === item.name.toLowerCase()
-              );
-              if (live) {
-                return {
-                  ...item,
-                  stock: live.stock_quantity ?? item.stock,
-                  reorderLevel: live.reorder_level ?? item.reorderLevel
-                };
-              }
-              return item;
-            })
-          );
+          const mapped = rawList.map((d) => {
+            const fid = Number(d.flower_id);
+            const flowerInfo = flowerMap.get(fid);
+            return {
+              id: fid,
+              inventoryId: d.inventory_id,
+              code: `F${String(fid).padStart(3, '0')}`,
+              name: d.flower_name || d.name || flowerInfo?.name || `Flower #${fid}`,
+              category: d.category || flowerInfo?.category || 'General',
+              unitPrice: Number(d.unit_price ?? flowerInfo?.unit_price ?? 0),
+              color: d.color || flowerInfo?.color || 'Red',
+              stock: Number(d.stock_quantity ?? 0),
+              reorderLevel: Number(d.reorder_level ?? 50),
+              lastRestocked: d.last_restocked ? String(d.last_restocked).slice(0, 10) : '—',
+              supplierName: d.supplier_name || '—',
+              image: resolveImgUrl(d.image_url || flowerInfo?.image_url, fid)
+            };
+          });
+          setItems(mapped);
         }
       })
       .catch(() => {
-        // Safe offline fallback
+        if (isMounted) {
+          setIsLiveConnected(false);
+          showToast('Failed to load live inventory from MySQL.');
+        }
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
       });
 
     return () => { isMounted = false; };
@@ -397,19 +437,21 @@ export default function Inventory() {
       newQty = Math.max(0, amount);
     }
 
-    // Try updating MySQL Database
+    // Update MySQL Database
     try {
       await api.updateInventory(adjustItem.id, newQty, reorder);
+      const today = new Date().toISOString().slice(0, 10);
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === adjustItem.id
+            ? { ...it, stock: newQty, reorderLevel: reorder, lastRestocked: today }
+            : it
+        )
+      );
       showToast(`📦 Stock for "${adjustItem.name}" updated in MySQL Database!`);
     } catch {
-      showToast(`📦 Stock for "${adjustItem.name}" updated successfully.`);
+      showToast(`⚠️ Failed to update "${adjustItem.name}" in MySQL Database.`);
     }
-
-    setItems((prev) =>
-      prev.map((it) =>
-        it.id === adjustItem.id ? { ...it, stock: newQty, reorderLevel: reorder } : it
-      )
-    );
 
     setAdjustItem(null);
   };
@@ -719,6 +761,20 @@ export default function Inventory() {
             </tr>
           </thead>
           <tbody>
+            {loading && (
+              <tr>
+                <td colSpan={7} style={{ padding: '2rem', textAlign: 'center', color: 'var(--pb-text-muted)', fontWeight: 600 }}>
+                  Loading live inventory from MySQL...
+                </td>
+              </tr>
+            )}
+            {!loading && filteredItems.length === 0 && (
+              <tr>
+                <td colSpan={7} style={{ padding: '2rem', textAlign: 'center', color: 'var(--pb-text-muted)', fontWeight: 600 }}>
+                  No inventory records found.
+                </td>
+              </tr>
+            )}
             {filteredItems.map((item) => {
               const isLow = item.stock <= item.reorderLevel;
               const displayImg = item.image;

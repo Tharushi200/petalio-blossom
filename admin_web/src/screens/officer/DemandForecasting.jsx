@@ -573,19 +573,6 @@ export default function DemandForecasting() {
                       ? 'Sending…'
                       : `Send Forecast to ${selectedFlower.supplier_name}`}
                   </Button>
-                  {selectedFlower.has_deficit && selectedFlower.supplier_id && (
-                    <Button
-                      variant="outline"
-                      icon={Package}
-                      disabled={creatingPoId === selectedFlower.flower_id}
-                      onClick={() => handleCreatePurchaseOrder(selectedFlower)}
-                      style={{ width: '100%', justifyContent: 'center' }}
-                    >
-                      {creatingPoId === selectedFlower.flower_id
-                        ? 'Creating PO…'
-                        : `Create Purchase Order (${selectedFlower.deficit} stems)`}
-                    </Button>
-                  )}
                   <div style={{ fontSize: 11.5, color: '#888', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       <Calendar size={13} /> Saved forecasts in DB: <strong>{savedForecasts.length}</strong>
