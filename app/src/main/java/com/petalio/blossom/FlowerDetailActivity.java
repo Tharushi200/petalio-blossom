@@ -46,11 +46,13 @@ public class FlowerDetailActivity extends AppCompatActivity {
     private TextView btnSelectDate, tvReviewHighlightText, tvReviewHighlightAction;
     private Button btnAddToCartDetail;
     private LinearLayout llFlowerReviewsContainer;
-    private TextView tvEmptyFlowerReviews, tvReviewsCountBadge;
+    private TextView tvEmptyFlowerReviews, tvReviewsCountBadge, tvDetailSupplier;
 
     private int quantity = 1;
     private int unitPrice = 0;
     private int availableStock = 0;
+    private int intentAvailable = -1;
+    private boolean hasExplicitSupplierOffer = false;
     private int flowerId = -1;
     private boolean isFav = false;
     private String selectedDate = "";
@@ -58,6 +60,9 @@ public class FlowerDetailActivity extends AppCompatActivity {
     private int soldCount = 0;
     private double avgRating = 0.0;
     private int reviewCount = 0;
+    private int supplierId = 0;
+    private String supplierName = "";
+    private String supplierCity = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -109,6 +114,7 @@ public class FlowerDetailActivity extends AppCompatActivity {
         llFlowerReviewsContainer = findViewById(R.id.llFlowerReviewsContainer);
         tvEmptyFlowerReviews = findViewById(R.id.tvEmptyFlowerReviews);
         tvReviewsCountBadge = findViewById(R.id.tvReviewsCountBadge);
+        tvDetailSupplier = findViewById(R.id.tvDetailSupplier);
     }
 
     private void loadIntentData() {
@@ -117,7 +123,14 @@ public class FlowerDetailActivity extends AppCompatActivity {
         String category = getIntent().getStringExtra("FLOWER_CATEGORY");
         unitPrice = getIntent().getIntExtra("FLOWER_PRICE", 0);
         int available = getIntent().getIntExtra("FLOWER_AVAILABLE", 0);
+        intentAvailable = available;
         soldCount = getIntent().getIntExtra("FLOWER_SOLD", 0);
+        supplierId = getIntent().getIntExtra("FLOWER_SUPPLIER_ID", 0);
+        supplierName = getIntent().getStringExtra("FLOWER_SUPPLIER_NAME") != null
+                ? getIntent().getStringExtra("FLOWER_SUPPLIER_NAME") : "";
+        supplierCity = getIntent().getStringExtra("FLOWER_SUPPLIER_CITY") != null
+                ? getIntent().getStringExtra("FLOWER_SUPPLIER_CITY") : "";
+        hasExplicitSupplierOffer = (supplierId > 0 && !supplierName.trim().isEmpty());
         avgRating = getIntent().getDoubleExtra("FLOWER_RATING", 0.0);
         reviewCount = getIntent().getIntExtra("FLOWER_REVIEWS", 0);
 
@@ -135,11 +148,36 @@ public class FlowerDetailActivity extends AppCompatActivity {
                         if (response.isSuccessful() && response.body() != null && response.body().getFlower() != null) {
                             FlowerDto dto = response.body().getFlower();
                             flowerId = dto.getFlowerId();
-                            unitPrice = (int) Math.round(dto.getUnitPrice());
                             soldCount = dto.getSoldCount();
                             avgRating = dto.getAvgRating();
                             reviewCount = dto.getReviewCount();
-                            bindFlowerUi(dto.getName(), dto.getCategory(), unitPrice, dto.getStockQuantity(), soldCount, avgRating, reviewCount);
+                            int resolvedStock = dto.getStockQuantity();
+                            if (!hasExplicitSupplierOffer || dto.getSupplierId() == supplierId) {
+                                unitPrice = (int) Math.round(dto.getUnitPrice());
+                                if (dto.getSupplierId() > 0) {
+                                    supplierId = dto.getSupplierId();
+                                    supplierName = dto.getSupplierName();
+                                    supplierCity = dto.getSupplierCity();
+                                }
+                            } else {
+                                if (intentAvailable >= 0) {
+                                    resolvedStock = intentAvailable;
+                                }
+                                for (FlowerDto.SupplierOfferDto offer : dto.getSupplierOffers()) {
+                                    if (offer.getSupplierId() == supplierId) {
+                                        if (offer.getSupplyPrice() > 0) {
+                                            unitPrice = (int) Math.round(offer.getSupplyPrice());
+                                        }
+                                        if (offer.getSupplyCapacity() > 0) {
+                                            resolvedStock = offer.getSupplyCapacity();
+                                        }
+                                        supplierName = offer.getSupplierName();
+                                        supplierCity = offer.getSupplierCity();
+                                        break;
+                                    }
+                                }
+                            }
+                            bindFlowerUi(dto.getName(), dto.getCategory(), unitPrice, resolvedStock, soldCount, avgRating, reviewCount);
                             bindCustomerReviews(response.body().getReviews(), reviewCount);
                             updateQuantityDisplay();
                         }
@@ -274,6 +312,15 @@ public class FlowerDetailActivity extends AppCompatActivity {
             tvDetailCategory.setText("Category: " + category);
         }
 
+        // Supplier badge
+        if (tvDetailSupplier != null) {
+            String sup = (supplierName != null && !supplierName.trim().isEmpty())
+                    ? supplierName.trim() : "Petalio Partner Farm";
+            String city = (supplierCity != null && !supplierCity.trim().isEmpty())
+                    ? supplierCity.trim() : "Sri Lanka";
+            tvDetailSupplier.setText("🌿 " + sup + "  •  " + city);
+        }
+
         tvDetailBigIcon.clearColorFilter();
         tvDetailBigIcon.setImageResource(FlowerImageHelper.getDrawableForFlower(flowerName));
         if (!flowerName.isEmpty() && flowerName.toLowerCase().contains("rose") && !flowerName.toLowerCase().contains("tuberose")) {
@@ -315,7 +362,7 @@ public class FlowerDetailActivity extends AppCompatActivity {
             }
         }
 
-        isFav = WishlistManager.isFavorite(this, flowerName);
+        isFav = WishlistManager.isFavorite(this, flowerId, supplierId, flowerName);
         updateFavIcon(isFav);
     }
 
@@ -396,7 +443,7 @@ public class FlowerDetailActivity extends AppCompatActivity {
         AnimationUtilsHelper.applyPressScale(btnFavDetail);
         btnFavDetail.setOnClickListener(v -> {
             AnimationUtilsHelper.playHeartBounce(btnFavDetail);
-            isFav = WishlistManager.toggleFavorite(this, flowerName);
+            isFav = WishlistManager.toggleFavorite(this, flowerId, supplierId, flowerName);
             updateFavIcon(isFav);
             Toast.makeText(this, isFav ? "Added to Wishlist!" : "Removed from Wishlist", Toast.LENGTH_SHORT).show();
         });
@@ -492,7 +539,9 @@ public class FlowerDetailActivity extends AppCompatActivity {
                     unitPrice,
                     quantity,
                     flowerName.toLowerCase(),
-                    availableStock
+                    availableStock,
+                    supplierId,
+                    supplierName
             ));
             Toast.makeText(this, "Added " + quantity + "x " + flowerName + " to Cart! (Rs. " + total + ")", Toast.LENGTH_SHORT).show();
             finish();

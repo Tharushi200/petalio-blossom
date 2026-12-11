@@ -40,6 +40,10 @@ public class WishlistManager {
         public double avgRating = 0.0;
         public int reviewCount = 0;
         public String createdAt = "";
+        public int supplierId = 0;
+        public List<Integer> supplierIds = new java.util.ArrayList<>();
+        public String supplierName = "";
+        public String supplierCity = "";
 
         public FlowerItem(int id, String name, String category, int price, int available, String icon) {
             this.id = id;
@@ -81,60 +85,135 @@ public class WishlistManager {
         return flowerName.trim().toLowerCase(Locale.ROOT).replace("'", "").replace(" ", "_");
     }
 
+    private static String resolveItemKey(int flowerId, int supplierId, String flowerName) {
+        if (flowerId > 0 && supplierId > 0) {
+            return "id_" + flowerId + "_sup_" + supplierId;
+        }
+        if (flowerId > 0) {
+            return "id_" + flowerId;
+        }
+        return normalizeFlowerKey(flowerName);
+    }
+
     private static Set<String> readScopedKeys(Context context, int userId) {
         Set<String> stored = getPrefs(context).getStringSet(getScopedWishlistKey(userId), null);
         return stored != null ? new HashSet<>(stored) : new HashSet<>();
     }
 
     public static boolean isFavorite(Context context, String flowerName) {
-        if (context == null || flowerName == null || flowerName.trim().isEmpty()) return false;
+        return isFavorite(context, 0, 0, flowerName);
+    }
+
+    public static boolean isFavorite(Context context, int flowerId, String flowerName) {
+        return isFavorite(context, flowerId, 0, flowerName);
+    }
+
+    public static boolean isFavorite(Context context, int flowerId, int supplierId, String flowerName) {
+        if (context == null) return false;
+        if (flowerId <= 0 && (flowerName == null || flowerName.trim().isEmpty())) return false;
         int userId = resolveActiveUserId(context);
         if (userId <= 0) return false;
-        String itemKey = normalizeFlowerKey(flowerName);
-        return readScopedKeys(context, userId).contains(itemKey);
+        Set<String> keys = readScopedKeys(context, userId);
+        if (flowerId > 0 && supplierId > 0) {
+            if (keys.contains("id_" + flowerId + "_sup_" + supplierId)) {
+                return true;
+            }
+            // Only fall back to bare id_<flowerId> if no supplier-specific key exists for this flower
+            String prefix = "id_" + flowerId + "_sup_";
+            for (String k : keys) {
+                if (k.startsWith(prefix)) return false;
+            }
+            return keys.contains("id_" + flowerId);
+        }
+        if (flowerId > 0) {
+            if (keys.contains("id_" + flowerId)) return true;
+            String prefix = "id_" + flowerId + "_sup_";
+            for (String k : keys) {
+                if (k.startsWith(prefix)) return true;
+            }
+            return false;
+        }
+        return keys.contains(normalizeFlowerKey(flowerName));
     }
 
     public static void setFavorite(Context context, String flowerName, boolean isFav) {
-        setFavorite(context, 0, flowerName, isFav);
+        setFavorite(context, 0, 0, flowerName, isFav);
     }
 
     public static void setFavorite(Context context, int flowerId, String flowerName, boolean isFav) {
-        if (context == null || flowerName == null || flowerName.trim().isEmpty()) return;
+        setFavorite(context, flowerId, 0, flowerName, isFav);
+    }
+
+    public static void setFavorite(Context context, int flowerId, int supplierId, String flowerName, boolean isFav) {
+        if (context == null) return;
+        if (flowerId <= 0 && (flowerName == null || flowerName.trim().isEmpty())) return;
         final int userId = resolveActiveUserId(context);
         if (userId <= 0) return;
-        String itemKey = normalizeFlowerKey(flowerName);
+        String itemKey = resolveItemKey(flowerId, supplierId, flowerName != null ? flowerName : "");
         Set<String> keys = readScopedKeys(context, userId);
         if (isFav) {
+            if (flowerId > 0 && supplierId > 0) {
+                keys.remove("id_" + flowerId);
+            }
             keys.add(itemKey);
         } else {
             keys.remove(itemKey);
+            if (supplierId <= 0 && flowerId > 0) {
+                keys.remove("id_" + flowerId);
+                String prefix = "id_" + flowerId + "_sup_";
+                keys.removeIf(k -> k.startsWith(prefix));
+            } else if (flowerId > 0) {
+                keys.remove("id_" + flowerId);
+            }
+            if (flowerName != null && !flowerName.trim().isEmpty()) {
+                keys.remove(normalizeFlowerKey(flowerName));
+            }
         }
         getPrefs(context).edit().putStringSet(getScopedWishlistKey(userId), keys).apply();
+
+        // Check whether any supplier variant of this flowerId is still favorited before removing from server
+        boolean stillFavOnAnySupplier = false;
+        if (!isFav && flowerId > 0) {
+            String prefix = "id_" + flowerId + "_sup_";
+            for (String k : keys) {
+                if (k.equals("id_" + flowerId) || k.startsWith(prefix)) {
+                    stillFavOnAnySupplier = true;
+                    break;
+                }
+            }
+        }
 
         // Asynchronously synchronize with MySQL wishlists table
         final Context appCtx = context.getApplicationContext();
         try {
-            ApiClient.getApiService(appCtx)
-                    .toggleWishlist(new WishlistRequest(userId, flowerId, flowerName, isFav))
-                    .enqueue(new Callback<CommonResponse>() {
-                        @Override
-                        public void onResponse(@NonNull Call<CommonResponse> call, @NonNull Response<CommonResponse> response) {}
-                        @Override
-                        public void onFailure(@NonNull Call<CommonResponse> call, @NonNull Throwable t) {}
-                    });
+            if (isFav || !stillFavOnAnySupplier) {
+                ApiClient.getApiService(appCtx)
+                        .toggleWishlist(new WishlistRequest(userId, flowerId, flowerName, isFav))
+                        .enqueue(new Callback<CommonResponse>() {
+                            @Override
+                            public void onResponse(@NonNull Call<CommonResponse> call, @NonNull Response<CommonResponse> response) {}
+                            @Override
+                            public void onFailure(@NonNull Call<CommonResponse> call, @NonNull Throwable t) {}
+                        });
+            }
         } catch (Exception ignored) {}
     }
 
     public static boolean toggleFavorite(Context context, String flowerName) {
-        return toggleFavorite(context, 0, flowerName);
+        return toggleFavorite(context, 0, 0, flowerName);
     }
 
     public static boolean toggleFavorite(Context context, int flowerId, String flowerName) {
-        if (context == null || flowerName == null || flowerName.trim().isEmpty()) return false;
+        return toggleFavorite(context, flowerId, 0, flowerName);
+    }
+
+    public static boolean toggleFavorite(Context context, int flowerId, int supplierId, String flowerName) {
+        if (context == null) return false;
+        if (flowerId <= 0 && (flowerName == null || flowerName.trim().isEmpty())) return false;
         int userId = resolveActiveUserId(context);
         if (userId <= 0) return false;
-        boolean newState = !isFavorite(context, flowerName);
-        setFavorite(context, flowerId, flowerName, newState);
+        boolean newState = !isFavorite(context, flowerId, supplierId, flowerName);
+        setFavorite(context, flowerId, supplierId, flowerName, newState);
         return newState;
     }
 
@@ -153,16 +232,34 @@ public class WishlistManager {
             @Override
             public void onResponse(@NonNull Call<WishlistResponse> call, @NonNull Response<WishlistResponse> response) {
                 if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
+                    List<Integer> ids = response.body().getFlowerIds();
                     List<String> names = response.body().getFlowerNames();
-                    if (names != null) {
-                        Set<String> serverKeys = new HashSet<>();
+                    Set<String> existingKeys = readScopedKeys(appCtx, userId);
+                    Set<String> serverKeys = new HashSet<>();
+                    if (ids != null && !ids.isEmpty()) {
+                        for (Integer id : ids) {
+                            if (id != null && id > 0) {
+                                String prefix = "id_" + id + "_sup_";
+                                boolean hasSupplierSpecific = false;
+                                for (String ek : existingKeys) {
+                                    if (ek.startsWith(prefix)) {
+                                        serverKeys.add(ek);
+                                        hasSupplierSpecific = true;
+                                    }
+                                }
+                                if (!hasSupplierSpecific) {
+                                    serverKeys.add("id_" + id);
+                                }
+                            }
+                        }
+                    } else if (names != null) {
                         for (String n : names) {
                             if (n != null && !n.trim().isEmpty()) {
                                 serverKeys.add(normalizeFlowerKey(n));
                             }
                         }
-                        getPrefs(appCtx).edit().putStringSet(getScopedWishlistKey(userId), serverKeys).apply();
                     }
+                    getPrefs(appCtx).edit().putStringSet(getScopedWishlistKey(userId), serverKeys).apply();
                 }
                 if (onComplete != null) onComplete.run();
             }

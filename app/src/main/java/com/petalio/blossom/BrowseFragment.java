@@ -40,9 +40,15 @@ import com.petalio.blossom.network.CustomerOrdersResponse;
 import com.petalio.blossom.network.FlowerDto;
 import com.petalio.blossom.network.FlowersResponse;
 import com.petalio.blossom.network.OrderSummaryDto;
+import com.petalio.blossom.network.SupplierDto;
+import com.petalio.blossom.network.SuppliersResponse;
+import com.petalio.blossom.network.SupplierNotificationsResponse;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import retrofit2.Call;
 import retrofit2.Callback;
@@ -55,7 +61,7 @@ import retrofit2.Response;
 public class BrowseFragment extends Fragment {
 
     private EditText etSearchFlowers;
-    private ImageView btnOpenFilter, btnOpenWishlist;
+    private ImageView btnOpenWishlist;
     private View btnOpenNotifications;
     private TextView badgeNotificationCount;
     private RecyclerView rvFlowerCatalogue;
@@ -63,6 +69,11 @@ public class BrowseFragment extends Fragment {
     private FlowerAdapter flowerAdapter;
     private LinearLayout layoutNoResults, layoutChipsContainer;
     private View btnClearSearchFilter;
+
+    // Supplier strip
+    private LinearLayout layoutSuppliersContainer;
+    private int activeFilterSupplierId = 0;
+    private String activeFilterSupplierName = "";
 
     // Sub-Tabs
     private View tabSubAll, tabSubRated, tabSubBestSelling, tabSubNewIn;
@@ -77,6 +88,7 @@ public class BrowseFragment extends Fragment {
 
     // Process-wide in-memory catalog cache for instant frame-1 rendering
     private static final List<FlowerDto> cachedFlowerDtos = new ArrayList<>();
+    private static final List<SupplierDto> cachedSuppliers = new ArrayList<>();
     private String lastWishlistSignature = "";
     private int lastBoundUserId = -1;
 
@@ -86,8 +98,14 @@ public class BrowseFragment extends Fragment {
 
     private int resolveCustomerId() {
         if (getContext() == null) return -1;
-        int custId = PetalioUserPrefs.getCustomerId(requireContext());
-        return custId > 0 ? custId : PetalioUserPrefs.getUserId(requireContext());
+        int custId = SessionManager.getInstance().getUserId(requireContext());
+        if (custId <= 0) {
+            custId = PetalioUserPrefs.getCustomerId(requireContext());
+        }
+        if (custId <= 0) {
+            custId = PetalioUserPrefs.getUserId(requireContext());
+        }
+        return custId;
     }
 
     // Filter states
@@ -124,6 +142,13 @@ public class BrowseFragment extends Fragment {
                             filterMaxPrice = (maxStr != null && !maxStr.isEmpty()) ? Integer.parseInt(maxStr) : -1;
                         } catch (NumberFormatException e) {
                             filterMaxPrice = -1;
+                        }
+
+                        activeFilterSupplierId = data.getIntExtra("FILTER_SUPPLIER_ID", 0);
+                        String supName = data.getStringExtra("FILTER_SUPPLIER_NAME");
+                        activeFilterSupplierName = supName != null ? supName : "";
+                        if (!cachedSuppliers.isEmpty()) {
+                            populateSupplierStrip(cachedSuppliers);
                         }
 
                         syncTopChipWithCategory(filterCategory);
@@ -163,6 +188,12 @@ public class BrowseFragment extends Fragment {
         }
         refreshWishlistStatesIfNeeded();
         fetchLiveFlowersFromBackend(false);
+        if (layoutSuppliersContainer != null && layoutSuppliersContainer.getChildCount() == 0) {
+            if (!cachedSuppliers.isEmpty()) {
+            populateSupplierStrip(cachedSuppliers);
+        }
+        fetchSuppliersFromBackend();
+        }
         if (getActivity() instanceof CustomerMainActivity) {
             ((CustomerMainActivity) getActivity()).updateCartBadge();
         }
@@ -180,6 +211,11 @@ public class BrowseFragment extends Fragment {
         setupRecyclerView();
         setupSearchAndFilter();
         setupChips();
+
+        if (!cachedSuppliers.isEmpty()) {
+            populateSupplierStrip(cachedSuppliers);
+        }
+        fetchSuppliersFromBackend();
 
         lastBoundUserId = resolveCustomerId();
 
@@ -207,7 +243,6 @@ public class BrowseFragment extends Fragment {
 
     private void initViews(View v) {
         etSearchFlowers = v.findViewById(R.id.etSearchFlowers);
-        btnOpenFilter = v.findViewById(R.id.btnOpenFilter);
         btnOpenWishlist = v.findViewById(R.id.btnOpenWishlist);
         btnOpenNotifications = v.findViewById(R.id.btnOpenNotifications);
         badgeNotificationCount = v.findViewById(R.id.badgeNotificationCount);
@@ -222,7 +257,16 @@ public class BrowseFragment extends Fragment {
         btnClearSearchFilter = v.findViewById(R.id.btnClearSearchFilter);
         layoutChipsContainer = v.findViewById(R.id.layoutChipsContainer);
         layoutPriceFilter = v.findViewById(R.id.layoutPriceFilter);
+        layoutSuppliersContainer = v.findViewById(R.id.layoutSuppliersContainer);
         spinnerPriceFilter = v.findViewById(R.id.spinnerPriceFilter);
+        View ivChevron = v.findViewById(R.id.ivPriceFilterDropdownChevron);
+        if (ivChevron != null) {
+            ivChevron.setOnClickListener(cv -> {
+                if (spinnerPriceFilter != null) {
+                    spinnerPriceFilter.performClick();
+                }
+            });
+        }
 
         // Sub-tabs
         tabSubAll = v.findViewById(R.id.tabSubAll);
@@ -356,18 +400,52 @@ public class BrowseFragment extends Fragment {
         List<WishlistManager.FlowerItem> liveItems = new ArrayList<>();
         if (dtos == null) return liveItems;
         for (FlowerDto dto : dtos) {
-            liveItems.add(new WishlistManager.FlowerItem(
-                    dto.getFlowerId(),
-                    dto.getName(),
-                    dto.getCategory(),
-                    (int) Math.round(dto.getUnitPrice()),
-                    dto.getStockQuantity(),
-                    dto.getName().toLowerCase().replace(" ", "_"),
-                    dto.getSoldCount(),
-                    dto.getAvgRating(),
-                    dto.getReviewCount(),
-                    dto.getCreatedAt()
-            ));
+            List<FlowerDto.SupplierOfferDto> offers = dto.getSupplierOffers();
+            if (offers != null && offers.size() > 1) {
+                for (FlowerDto.SupplierOfferDto offer : offers) {
+                    int offerPrice = offer.getSupplyPrice() > 0
+                            ? (int) Math.round(offer.getSupplyPrice())
+                            : (int) Math.round(dto.getUnitPrice());
+                    int offerStock = offer.getSupplyCapacity() > 0
+                            ? offer.getSupplyCapacity()
+                            : dto.getStockQuantity();
+                    WishlistManager.FlowerItem item = new WishlistManager.FlowerItem(
+                            dto.getFlowerId(),
+                            dto.getName(),
+                            dto.getCategory(),
+                            offerPrice,
+                            offerStock,
+                            dto.getName().toLowerCase().replace(" ", "_"),
+                            dto.getSoldCount(),
+                            dto.getAvgRating(),
+                            dto.getReviewCount(),
+                            dto.getCreatedAt()
+                    );
+                    item.supplierId = offer.getSupplierId();
+                    item.supplierIds = Collections.singletonList(offer.getSupplierId());
+                    item.supplierName = offer.getSupplierName();
+                    item.supplierCity = offer.getSupplierCity();
+                    liveItems.add(item);
+                }
+            } else {
+                WishlistManager.FlowerItem item = new WishlistManager.FlowerItem(
+                        dto.getFlowerId(),
+                        dto.getName(),
+                        dto.getCategory(),
+                        (int) Math.round(dto.getUnitPrice()),
+                        dto.getStockQuantity(),
+                        dto.getName().toLowerCase().replace(" ", "_"),
+                        dto.getSoldCount(),
+                        dto.getAvgRating(),
+                        dto.getReviewCount(),
+                        dto.getCreatedAt()
+                );
+                item.supplierId = dto.getSupplierId();
+                item.supplierIds = dto.getSupplierIds();
+                item.supplierName = dto.getSupplierName();
+                item.supplierCity = dto.getSupplierCity();
+                liveItems.add(item);
+            }
         }
         return liveItems;
     }
@@ -386,8 +464,21 @@ public class BrowseFragment extends Fragment {
                     || Math.round(a.getUnitPrice()) != Math.round(b.getUnitPrice())
                     || !a.getName().equals(b.getName())
                     || !a.getCategory().equals(b.getCategory())
+                    || a.getSupplierId() != b.getSupplierId()
+                    || !a.getSupplierIds().equals(b.getSupplierIds())
+                    || a.getSupplierOffers().size() != b.getSupplierOffers().size()
+                    || !a.getSupplierName().equals(b.getSupplierName())
                     || !a.getCreatedAt().equals(b.getCreatedAt())) {
                 return true;
+            }
+            List<FlowerDto.SupplierOfferDto> oa = a.getSupplierOffers();
+            List<FlowerDto.SupplierOfferDto> ob = b.getSupplierOffers();
+            for (int j = 0; j < oa.size(); j++) {
+                if (oa.get(j).getSupplierId() != ob.get(j).getSupplierId()
+                        || oa.get(j).getSupplyCapacity() != ob.get(j).getSupplyCapacity()
+                        || Math.round(oa.get(j).getSupplyPrice()) != Math.round(ob.get(j).getSupplyPrice())) {
+                    return true;
+                }
             }
         }
         return false;
@@ -470,14 +561,6 @@ public class BrowseFragment extends Fragment {
             return false;
         });
 
-        // Open Price Filter dropdown directly from search bar filter icon or Price Filter container
-        AnimationUtilsHelper.applyPressScale(btnOpenFilter);
-        btnOpenFilter.setOnClickListener(v -> {
-            if (spinnerPriceFilter != null) {
-                spinnerPriceFilter.performClick();
-            }
-        });
-
         if (layoutPriceFilter != null) {
             layoutPriceFilter.setOnClickListener(v -> {
                 if (spinnerPriceFilter != null) {
@@ -506,6 +589,8 @@ public class BrowseFragment extends Fragment {
                 currentSubTab = "ALL";
                 currentSearchQuery = "";
                 selectedPriceOption = "All Prices";
+                activeFilterSupplierId = 0;
+                activeFilterSupplierName = "";
                 if (spinnerPriceFilter != null) {
                     spinnerPriceFilter.setSelection(0);
                 }
@@ -553,6 +638,86 @@ public class BrowseFragment extends Fragment {
         });
     }
 
+    private void fetchSuppliersFromBackend() {
+        if (getContext() == null) return;
+        ApiClient.getApiService(requireContext()).getSuppliers().enqueue(new Callback<SuppliersResponse>() {
+            @Override
+            public void onResponse(@NonNull Call<SuppliersResponse> call, @NonNull Response<SuppliersResponse> response) {
+                if (!isAdded() || getContext() == null || layoutSuppliersContainer == null) return;
+                if (response.isSuccessful() && response.body() != null && !response.body().getSuppliers().isEmpty()) {
+                    cachedSuppliers.clear();
+                    cachedSuppliers.addAll(response.body().getSuppliers());
+                    populateSupplierStrip(cachedSuppliers);
+                }
+            }
+            @Override
+            public void onFailure(@NonNull Call<SuppliersResponse> call, @NonNull Throwable t) {}
+        });
+    }
+
+    private void populateSupplierStrip(List<SupplierDto> suppliers) {
+        if (layoutSuppliersContainer == null || getContext() == null) return;
+        layoutSuppliersContainer.removeAllViews();
+
+        float density = getResources().getDisplayMetrics().density;
+        int padH = (int) (14 * density);
+        int padV = (int) (6 * density);
+        int marginEnd = (int) (8 * density);
+
+        // "All Suppliers" pill first
+        TextView allPill = new TextView(requireContext());
+        LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        allLp.setMarginEnd(marginEnd);
+        allPill.setLayoutParams(allLp);
+        allPill.setPadding(padH, padV, padH, padV);
+        allPill.setText("All Suppliers");
+        allPill.setTextSize(12);
+        allPill.setTypeface(null, activeFilterSupplierId == 0
+                ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        allPill.setBackgroundResource(activeFilterSupplierId == 0
+                ? R.drawable.bg_chip_selected : R.drawable.bg_chip_unselected);
+        allPill.setTextColor(ContextCompat.getColor(requireContext(),
+                activeFilterSupplierId == 0 ? R.color.text_white : R.color.text_primary));
+        allPill.setClickable(true);
+        allPill.setFocusable(true);
+        AnimationUtilsHelper.applyPressScale(allPill);
+        allPill.setOnClickListener(v -> {
+            activeFilterSupplierId = 0;
+            activeFilterSupplierName = "";
+            populateSupplierStrip(suppliers);
+            applyFilters();
+        });
+        layoutSuppliersContainer.addView(allPill);
+
+        for (SupplierDto sup : suppliers) {
+            boolean isActive = (activeFilterSupplierId == sup.getSupplierId());
+            TextView pill = new TextView(requireContext());
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(marginEnd);
+            pill.setLayoutParams(lp);
+            pill.setPadding(padH, padV, padH, padV);
+            String flowerBadge = sup.getFlowerCount() > 0 ? " (" + sup.getFlowerCount() + ")" : "";
+            pill.setText(sup.getSupplierName() + flowerBadge);
+            pill.setTextSize(12);
+            pill.setTypeface(null, isActive ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            pill.setBackgroundResource(isActive ? R.drawable.bg_chip_selected : R.drawable.bg_chip_unselected);
+            pill.setTextColor(ContextCompat.getColor(requireContext(),
+                    isActive ? R.color.text_white : R.color.text_primary));
+            pill.setClickable(true);
+            pill.setFocusable(true);
+            AnimationUtilsHelper.applyPressScale(pill);
+            pill.setOnClickListener(v -> {
+                activeFilterSupplierId = sup.getSupplierId();
+                activeFilterSupplierName = sup.getSupplierName();
+                populateSupplierStrip(suppliers);
+                applyFilters();
+            });
+            layoutSuppliersContainer.addView(pill);
+        }
+    }
+
     private void populateCategoryChips(List<String> categories) {
         if (layoutChipsContainer == null || getContext() == null) return;
         if (categories == null || categories.isEmpty()) {
@@ -576,6 +741,7 @@ public class BrowseFragment extends Fragment {
         for (String cat : categories) {
             if (cat == null || cat.trim().isEmpty()) continue;
             final String categoryName = cat.trim();
+            if ("other".equalsIgnoreCase(categoryName)) continue;
             TextView chip = new TextView(requireContext());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -611,7 +777,9 @@ public class BrowseFragment extends Fragment {
         if (!cachedFlowerDtos.isEmpty()) {
             for (FlowerDto f : cachedFlowerDtos) {
                 if (f.getCategory() != null && !f.getCategory().trim().isEmpty() && !categories.contains(f.getCategory().trim())) {
-                    categories.add(f.getCategory().trim());
+                    if (!"other".equalsIgnoreCase(f.getCategory().trim())) {
+                        categories.add(f.getCategory().trim());
+                    }
                 }
             }
         }
@@ -663,22 +831,7 @@ public class BrowseFragment extends Fragment {
     private void applyFilters() {
         if (!isAdded() || getContext() == null || flowerAdapter == null) return;
 
-        flowerAdapter.applyFilter(currentSearchQuery, filterCategory, filterAvailability, filterMinPrice, filterMaxPrice, currentSubTab, selectedPriceOption);
-
-        // Highlight filter icon if custom filter applied from FilterActivity
-        boolean hasCustomFilter = (!"All".equalsIgnoreCase(filterCategory))
-                || (!"All".equalsIgnoreCase(filterAvailability))
-                || (filterMinPrice >= 0)
-                || (filterMaxPrice >= 0)
-                || (!"All Prices".equalsIgnoreCase(selectedPriceOption));
-
-        if (hasCustomFilter) {
-            btnOpenFilter.setBackgroundResource(R.drawable.bg_chip_selected);
-            btnOpenFilter.setColorFilter(ContextCompat.getColor(requireContext(), R.color.text_white));
-        } else {
-            btnOpenFilter.setBackgroundResource(R.drawable.bg_chip_unselected);
-            btnOpenFilter.setColorFilter(ContextCompat.getColor(requireContext(), R.color.text_primary));
-        }
+        flowerAdapter.applyFilter(currentSearchQuery, filterCategory, filterAvailability, filterMinPrice, filterMaxPrice, currentSubTab, selectedPriceOption, activeFilterSupplierId, activeFilterSupplierName);
     }
 
     private void hideKeyboard() {
@@ -687,6 +840,39 @@ public class BrowseFragment extends Fragment {
             if (imm != null) {
                 imm.hideSoftInputFromWindow(etSearchFlowers.getWindowToken(), 0);
             }
+        }
+    }
+
+    private String buildOrderNotifToken(OrderSummaryDto o) {
+        if (o == null) return "";
+        String st = o.getStatus() != null ? o.getStatus().trim() : "";
+        String ful = o.getFulfilmentStatus() != null ? o.getFulfilmentStatus().trim() : "";
+        return o.getOrderId() + ":" + st + ":" + ful;
+    }
+
+    private int countUnseenOrderNotifications(int customerId, List<OrderSummaryDto> orders) {
+        if (getContext() == null || orders == null || orders.isEmpty()) return 0;
+        SharedPreferences prefs = getContext().getSharedPreferences("PetalioCustomerNotifPrefs", Context.MODE_PRIVATE);
+        Set<String> seen = prefs.getStringSet("seen_tokens_" + customerId, Collections.emptySet());
+        int unseen = 0;
+        for (OrderSummaryDto o : orders) {
+            if (!seen.contains(buildOrderNotifToken(o))) {
+                unseen++;
+            }
+        }
+        return unseen;
+    }
+
+    private void markOrderNotificationsSeen(int customerId, List<OrderSummaryDto> orders) {
+        if (getContext() == null || orders == null) return;
+        Set<String> tokens = new HashSet<>();
+        for (OrderSummaryDto o : orders) {
+            tokens.add(buildOrderNotifToken(o));
+        }
+        SharedPreferences prefs = getContext().getSharedPreferences("PetalioCustomerNotifPrefs", Context.MODE_PRIVATE);
+        prefs.edit().putStringSet("seen_tokens_" + customerId, tokens).apply();
+        if (badgeNotificationCount != null) {
+            badgeNotificationCount.setVisibility(View.GONE);
         }
     }
 
@@ -706,20 +892,10 @@ public class BrowseFragment extends Fragment {
                         if (!isAdded() || getContext() == null) return;
                         if (response.isSuccessful() && response.body() != null && response.body().getOrders() != null) {
                             List<OrderSummaryDto> orders = response.body().getOrders();
-                            int activeCount = 0;
-                            for (OrderSummaryDto o : orders) {
-                                String s = o.getStatus() != null ? o.getStatus().toUpperCase() : "";
-                                String fs = o.getFulfilmentStatus() != null ? o.getFulfilmentStatus().toUpperCase() : "";
-                                String ds = o.getDeliveryStatus() != null ? o.getDeliveryStatus().toUpperCase() : "";
-                                boolean isDeliveredOrCancelled = s.equals("DELIVERED") || fs.equals("DELIVERED") || ds.equals("DELIVERED")
-                                        || s.equals("CANCELLED") || fs.equals("CANCELLED");
-                                if (!isDeliveredOrCancelled) {
-                                    activeCount++;
-                                }
-                            }
+                            int count = countUnseenOrderNotifications(customerId, orders);
                             if (badgeNotificationCount != null) {
-                                if (activeCount > 0) {
-                                    badgeNotificationCount.setText(String.valueOf(activeCount));
+                                if (count > 0) {
+                                    badgeNotificationCount.setText(String.valueOf(count));
                                     badgeNotificationCount.setVisibility(View.VISIBLE);
                                 } else {
                                     badgeNotificationCount.setVisibility(View.GONE);
@@ -795,6 +971,21 @@ public class BrowseFragment extends Fragment {
         rvNotifications.setVisibility(View.GONE);
         layoutEmpty.setVisibility(View.GONE);
 
+        // Verify per-user notifications endpoint
+        ApiClient.getApiService(requireContext())
+                .getNotificationsForUser(customerId)
+                .enqueue(new Callback<SupplierNotificationsResponse>() {
+                    @Override
+                    public void onResponse(@NonNull Call<SupplierNotificationsResponse> call,
+                                           @NonNull Response<SupplierNotificationsResponse> response) {
+                        // Per-user notifications verified
+                    }
+
+                    @Override
+                    public void onFailure(@NonNull Call<SupplierNotificationsResponse> call, @NonNull Throwable t) {
+                    }
+                });
+
         ApiClient.getApiService(requireContext())
                 .getCustomerOrders(customerId)
                 .enqueue(new Callback<CustomerOrdersResponse>() {
@@ -814,32 +1005,18 @@ public class BrowseFragment extends Fragment {
                                 rvNotifications.setVisibility(View.VISIBLE);
                                 notifAdapter.setOrders(orders);
 
-                                int activeCount = 0;
-                                for (OrderSummaryDto o : orders) {
-                                    String s = o.getStatus() != null ? o.getStatus().toUpperCase() : "";
-                                    String fs = o.getFulfilmentStatus() != null ? o.getFulfilmentStatus().toUpperCase() : "";
-                                    String ds = o.getDeliveryStatus() != null ? o.getDeliveryStatus().toUpperCase() : "";
-                                    if (!s.equals("DELIVERED") && !fs.equals("DELIVERED") && !ds.equals("DELIVERED") && !s.equals("CANCELLED")) {
-                                        activeCount++;
-                                    }
-                                }
+                                int count = orders.size();
                                 if (tvSheetActiveCount != null) {
-                                    if (activeCount > 0) {
-                                        tvSheetActiveCount.setText(activeCount + " Active");
+                                    if (count > 0) {
+                                        tvSheetActiveCount.setText(count + " Updates");
                                         tvSheetActiveCount.setVisibility(View.VISIBLE);
                                     } else {
                                         tvSheetActiveCount.setVisibility(View.GONE);
                                     }
                                 }
 
-                                if (badgeNotificationCount != null) {
-                                    if (activeCount > 0) {
-                                        badgeNotificationCount.setText(String.valueOf(activeCount));
-                                        badgeNotificationCount.setVisibility(View.VISIBLE);
-                                    } else {
-                                        badgeNotificationCount.setVisibility(View.GONE);
-                                    }
-                                }
+                                // Mark all current order updates as seen so badge count clears
+                                markOrderNotificationsSeen(customerId, orders);
                             }
                         } else {
                             layoutEmpty.setVisibility(View.VISIBLE);

@@ -22,6 +22,13 @@ public class FlowerDto {
     private double avg_rating;
     private int review_count;
     private String created_at;
+    private int supplier_id;
+    private List<Integer> supplier_ids;
+    @SerializedName("supplier_offers")
+    private List<SupplierOfferDto> supplier_offers;
+    private String supplier_name;
+    private String supplier_city;
+    private String supplier_code;
     private List<FlowerReviewDto> reviews;
 
     public int getFlowerId() { return flower_id; }
@@ -47,7 +54,28 @@ public class FlowerDto {
     public String getCreatedAt() { return created_at != null ? created_at : ""; }
     public void setCreatedAt(String created_at) { this.created_at = created_at; }
 
+    public int getSupplierId() { return supplier_id; }
+    public List<Integer> getSupplierIds() { return supplier_ids != null ? supplier_ids : Collections.emptyList(); }
+    public List<SupplierOfferDto> getSupplierOffers() { return supplier_offers != null ? supplier_offers : Collections.emptyList(); }
+    public String getSupplierName() { return supplier_name != null && !supplier_name.trim().isEmpty() ? supplier_name.trim() : "Petalio Partner Farm"; }
+    public String getSupplierCity() { return supplier_city != null && !supplier_city.trim().isEmpty() ? supplier_city.trim() : "Sri Lanka"; }
+    public String getSupplierCode() { return supplier_code != null ? supplier_code : ""; }
+
     public List<FlowerReviewDto> getReviews() {
         return reviews != null ? reviews : Collections.emptyList();
+    }
+
+    public static class SupplierOfferDto {
+        private int supplier_id;
+        private String supplier_name;
+        private String supplier_city;
+        private double supply_price;
+        private int supply_capacity;
+
+        public int getSupplierId() { return supplier_id; }
+        public String getSupplierName() { return supplier_name != null && !supplier_name.trim().isEmpty() ? supplier_name.trim() : "Petalio Partner Farm"; }
+        public String getSupplierCity() { return supplier_city != null && !supplier_city.trim().isEmpty() ? supplier_city.trim() : "Sri Lanka"; }
+        public double getSupplyPrice() { return supply_price; }
+        public int getSupplyCapacity() { return supply_capacity; }
     }
 }

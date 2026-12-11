@@ -42,7 +42,25 @@ public class WishlistActivity extends AppCompatActivity {
     private RecyclerView rvWishlist;
     private Button btnBrowseFromWishlist, btnAddAllWishlistToCart;
 
-    private final List<FlowerDto> savedFlowers = new ArrayList<>();
+    private static class WishlistEntry {
+        final FlowerDto dto;
+        final int supplierId;
+        final String supplierName;
+        final String supplierCity;
+        final int unitPrice;
+        final int stockQty;
+
+        WishlistEntry(FlowerDto dto, int supplierId, String supplierName, String supplierCity, int unitPrice, int stockQty) {
+            this.dto = dto;
+            this.supplierId = supplierId;
+            this.supplierName = supplierName;
+            this.supplierCity = supplierCity;
+            this.unitPrice = unitPrice;
+            this.stockQty = stockQty;
+        }
+    }
+
+    private final List<WishlistEntry> savedFlowers = new ArrayList<>();
     private WishlistAdapter adapter;
 
     @Override
@@ -110,12 +128,35 @@ public class WishlistActivity extends AppCompatActivity {
                             savedFlowers.clear();
                             if (response.isSuccessful() && response.body() != null
                                     && response.body().getFlowers() != null) {
-                                java.util.Set<Integer> seenIds = new java.util.HashSet<>();
+                                java.util.Set<String> seenKeys = new java.util.HashSet<>();
                                 for (FlowerDto dto : response.body().getFlowers()) {
-                                    if (dto.getFlowerId() > 0 && !seenIds.contains(dto.getFlowerId())
-                                            && WishlistManager.isFavorite(WishlistActivity.this, dto.getFlowerId(), dto.getName())) {
-                                        seenIds.add(dto.getFlowerId());
-                                        savedFlowers.add(dto);
+                                    if (dto.getFlowerId() <= 0) continue;
+                                    List<FlowerDto.SupplierOfferDto> offers = dto.getSupplierOffers();
+                                    if (offers != null && !offers.isEmpty()) {
+                                        for (FlowerDto.SupplierOfferDto offer : offers) {
+                                            int sid = offer.getSupplierId();
+                                            String key = dto.getFlowerId() + "_" + sid;
+                                            if (!seenKeys.contains(key)
+                                                    && WishlistManager.isFavorite(WishlistActivity.this, dto.getFlowerId(), sid, dto.getName())) {
+                                                seenKeys.add(key);
+                                                int p = offer.getSupplyPrice() > 0 ? (int) Math.round(offer.getSupplyPrice()) : (int) Math.round(dto.getUnitPrice());
+                                                int s = offer.getSupplyCapacity() > 0 ? offer.getSupplyCapacity() : dto.getStockQuantity();
+                                                savedFlowers.add(new WishlistEntry(dto, sid, offer.getSupplierName(), offer.getSupplierCity(), p, s));
+                                            }
+                                        }
+                                    } else {
+                                        String key = dto.getFlowerId() + "_" + dto.getSupplierId();
+                                        if (!seenKeys.contains(key)
+                                                && WishlistManager.isFavorite(WishlistActivity.this, dto.getFlowerId(), dto.getSupplierId(), dto.getName())) {
+                                            seenKeys.add(key);
+                                            savedFlowers.add(new WishlistEntry(
+                                                    dto,
+                                                    dto.getSupplierId(),
+                                                    dto.getSupplierName(),
+                                                    dto.getSupplierCity(),
+                                                    (int) Math.round(dto.getUnitPrice()),
+                                                    dto.getStockQuantity()));
+                                        }
                                     }
                                 }
                             }
@@ -176,15 +217,18 @@ public class WishlistActivity extends AppCompatActivity {
         btnAddAllWishlistToCart.setOnClickListener(v -> {
             if (savedFlowers.isEmpty())
                 return;
-            for (FlowerDto dto : savedFlowers) {
+            for (WishlistEntry entry : savedFlowers) {
+                FlowerDto dto = entry.dto;
                 CartManager.getInstance(this).addItem(new CartManager.CartItem(
                         dto.getFlowerId(),
                         dto.getName(),
                         dto.getCategory(),
-                        (int) Math.round(dto.getUnitPrice()),
+                        entry.unitPrice,
                         1,
                         dto.getName().toLowerCase().replace(" ", "_"),
-                        dto.getStockQuantity()));
+                        entry.stockQty,
+                        entry.supplierId,
+                        entry.supplierName));
             }
             Toast.makeText(this, "All wishlist flowers added to your Cart!", Toast.LENGTH_LONG).show();
             Intent intent = new Intent(WishlistActivity.this, CustomerMainActivity.class);
@@ -196,9 +240,9 @@ public class WishlistActivity extends AppCompatActivity {
     }
 
     private class WishlistAdapter extends RecyclerView.Adapter<WishlistAdapter.WishlistViewHolder> {
-        private final List<FlowerDto> items;
+        private final List<WishlistEntry> items;
 
-        WishlistAdapter(List<FlowerDto> items) {
+        WishlistAdapter(List<WishlistEntry> items) {
             this.items = items;
         }
 
@@ -211,11 +255,14 @@ public class WishlistActivity extends AppCompatActivity {
 
         @Override
         public void onBindViewHolder(@NonNull WishlistViewHolder holder, int position) {
-            FlowerDto dto = items.get(position);
-            int unitPrice = (int) Math.round(dto.getUnitPrice());
+            WishlistEntry entry = items.get(position);
+            FlowerDto dto = entry.dto;
+            int unitPrice = entry.unitPrice;
 
             holder.tvName.setText(dto.getName());
-            holder.tvMeta.setText(dto.getCategory() + " • " + dto.getStockQuantity() + " stems in stock");
+            String farmLabel = (entry.supplierName != null && !entry.supplierName.isEmpty())
+                    ? entry.supplierName : dto.getCategory();
+            holder.tvMeta.setText(farmLabel + " • " + entry.stockQty + " stems in stock");
             holder.tvPrice.setText("Rs. " + unitPrice + " / stem");
             holder.ivFlower.setImageResource(FlowerImageHelper.getDrawableForFlower(dto.getName()));
 
@@ -223,7 +270,7 @@ public class WishlistActivity extends AppCompatActivity {
             AnimationUtilsHelper.applyPressScale(holder.btnAddToCart);
 
             holder.card.setOnClickListener(v -> {
-                if (dto.getStockQuantity() <= 0) {
+                if (entry.stockQty <= 0) {
                     Toast.makeText(WishlistActivity.this, dto.getName() + " is currently out of stock.", Toast.LENGTH_SHORT).show();
                     return;
                 }
@@ -232,16 +279,19 @@ public class WishlistActivity extends AppCompatActivity {
                 intent.putExtra("FLOWER_NAME", dto.getName());
                 intent.putExtra("FLOWER_CATEGORY", dto.getCategory());
                 intent.putExtra("FLOWER_PRICE", unitPrice);
-                intent.putExtra("FLOWER_AVAILABLE", dto.getStockQuantity());
+                intent.putExtra("FLOWER_AVAILABLE", entry.stockQty);
                 intent.putExtra("FLOWER_ICON", dto.getName().toLowerCase().replace(" ", "_"));
                 intent.putExtra("FLOWER_SOLD", dto.getSoldCount());
                 intent.putExtra("FLOWER_RATING", dto.getAvgRating());
                 intent.putExtra("FLOWER_REVIEWS", dto.getReviewCount());
+                intent.putExtra("FLOWER_SUPPLIER_ID", entry.supplierId);
+                intent.putExtra("FLOWER_SUPPLIER_NAME", entry.supplierName);
+                intent.putExtra("FLOWER_SUPPLIER_CITY", entry.supplierCity);
                 startActivity(intent);
             });
 
             holder.btnRemove.setOnClickListener(v -> {
-                WishlistManager.setFavorite(WishlistActivity.this, dto.getFlowerId(), dto.getName(), false);
+                WishlistManager.setFavorite(WishlistActivity.this, dto.getFlowerId(), entry.supplierId, dto.getName(), false);
                 int pos = holder.getAdapterPosition();
                 if (pos != RecyclerView.NO_POSITION && pos < savedFlowers.size()) {
                     savedFlowers.remove(pos);
@@ -252,7 +302,7 @@ public class WishlistActivity extends AppCompatActivity {
             });
 
             holder.btnAddToCart.setOnClickListener(v -> {
-                if (dto.getStockQuantity() <= 0) {
+                if (entry.stockQty <= 0) {
                     Toast.makeText(WishlistActivity.this, dto.getName() + " is currently out of stock.", Toast.LENGTH_SHORT).show();
                     return;
                 }
@@ -263,7 +313,9 @@ public class WishlistActivity extends AppCompatActivity {
                         unitPrice,
                         1,
                         dto.getName().toLowerCase().replace(" ", "_"),
-                        dto.getStockQuantity()));
+                        entry.stockQty,
+                        entry.supplierId,
+                        entry.supplierName));
                 Toast.makeText(WishlistActivity.this, dto.getName() + " added to your Cart!", Toast.LENGTH_SHORT)
                         .show();
             });

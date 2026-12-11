@@ -85,7 +85,10 @@ public class WishlistManager {
         return flowerName.trim().toLowerCase(Locale.ROOT).replace("'", "").replace(" ", "_");
     }
 
-    private static String resolveItemKey(int flowerId, String flowerName) {
+    private static String resolveItemKey(int flowerId, int supplierId, String flowerName) {
+        if (flowerId > 0 && supplierId > 0) {
+            return "id_" + flowerId + "_sup_" + supplierId;
+        }
         if (flowerId > 0) {
             return "id_" + flowerId;
         }
@@ -98,67 +101,119 @@ public class WishlistManager {
     }
 
     public static boolean isFavorite(Context context, String flowerName) {
-        return isFavorite(context, 0, flowerName);
+        return isFavorite(context, 0, 0, flowerName);
     }
 
     public static boolean isFavorite(Context context, int flowerId, String flowerName) {
+        return isFavorite(context, flowerId, 0, flowerName);
+    }
+
+    public static boolean isFavorite(Context context, int flowerId, int supplierId, String flowerName) {
         if (context == null) return false;
         if (flowerId <= 0 && (flowerName == null || flowerName.trim().isEmpty())) return false;
         int userId = resolveActiveUserId(context);
         if (userId <= 0) return false;
         Set<String> keys = readScopedKeys(context, userId);
-        if (flowerId > 0) {
+        if (flowerId > 0 && supplierId > 0) {
+            if (keys.contains("id_" + flowerId + "_sup_" + supplierId)) {
+                return true;
+            }
+            // Only fall back to bare id_<flowerId> if no supplier-specific key exists for this flower
+            String prefix = "id_" + flowerId + "_sup_";
+            for (String k : keys) {
+                if (k.startsWith(prefix)) return false;
+            }
             return keys.contains("id_" + flowerId);
+        }
+        if (flowerId > 0) {
+            if (keys.contains("id_" + flowerId)) return true;
+            String prefix = "id_" + flowerId + "_sup_";
+            for (String k : keys) {
+                if (k.startsWith(prefix)) return true;
+            }
+            return false;
         }
         return keys.contains(normalizeFlowerKey(flowerName));
     }
 
     public static void setFavorite(Context context, String flowerName, boolean isFav) {
-        setFavorite(context, 0, flowerName, isFav);
+        setFavorite(context, 0, 0, flowerName, isFav);
     }
 
     public static void setFavorite(Context context, int flowerId, String flowerName, boolean isFav) {
+        setFavorite(context, flowerId, 0, flowerName, isFav);
+    }
+
+    public static void setFavorite(Context context, int flowerId, int supplierId, String flowerName, boolean isFav) {
         if (context == null) return;
         if (flowerId <= 0 && (flowerName == null || flowerName.trim().isEmpty())) return;
         final int userId = resolveActiveUserId(context);
         if (userId <= 0) return;
-        String itemKey = resolveItemKey(flowerId, flowerName != null ? flowerName : "");
+        String itemKey = resolveItemKey(flowerId, supplierId, flowerName != null ? flowerName : "");
         Set<String> keys = readScopedKeys(context, userId);
         if (isFav) {
+            if (flowerId > 0 && supplierId > 0) {
+                keys.remove("id_" + flowerId);
+            }
             keys.add(itemKey);
         } else {
             keys.remove(itemKey);
+            if (supplierId <= 0 && flowerId > 0) {
+                keys.remove("id_" + flowerId);
+                String prefix = "id_" + flowerId + "_sup_";
+                keys.removeIf(k -> k.startsWith(prefix));
+            } else if (flowerId > 0) {
+                keys.remove("id_" + flowerId);
+            }
             if (flowerName != null && !flowerName.trim().isEmpty()) {
                 keys.remove(normalizeFlowerKey(flowerName));
             }
         }
         getPrefs(context).edit().putStringSet(getScopedWishlistKey(userId), keys).apply();
 
+        // Check whether any supplier variant of this flowerId is still favorited before removing from server
+        boolean stillFavOnAnySupplier = false;
+        if (!isFav && flowerId > 0) {
+            String prefix = "id_" + flowerId + "_sup_";
+            for (String k : keys) {
+                if (k.equals("id_" + flowerId) || k.startsWith(prefix)) {
+                    stillFavOnAnySupplier = true;
+                    break;
+                }
+            }
+        }
+
         // Asynchronously synchronize with MySQL wishlists table
         final Context appCtx = context.getApplicationContext();
         try {
-            ApiClient.getApiService(appCtx)
-                    .toggleWishlist(new WishlistRequest(userId, flowerId, flowerName, isFav))
-                    .enqueue(new Callback<CommonResponse>() {
-                        @Override
-                        public void onResponse(@NonNull Call<CommonResponse> call, @NonNull Response<CommonResponse> response) {}
-                        @Override
-                        public void onFailure(@NonNull Call<CommonResponse> call, @NonNull Throwable t) {}
-                    });
+            if (isFav || !stillFavOnAnySupplier) {
+                ApiClient.getApiService(appCtx)
+                        .toggleWishlist(new WishlistRequest(userId, flowerId, flowerName, isFav))
+                        .enqueue(new Callback<CommonResponse>() {
+                            @Override
+                            public void onResponse(@NonNull Call<CommonResponse> call, @NonNull Response<CommonResponse> response) {}
+                            @Override
+                            public void onFailure(@NonNull Call<CommonResponse> call, @NonNull Throwable t) {}
+                        });
+            }
         } catch (Exception ignored) {}
     }
 
     public static boolean toggleFavorite(Context context, String flowerName) {
-        return toggleFavorite(context, 0, flowerName);
+        return toggleFavorite(context, 0, 0, flowerName);
     }
 
     public static boolean toggleFavorite(Context context, int flowerId, String flowerName) {
+        return toggleFavorite(context, flowerId, 0, flowerName);
+    }
+
+    public static boolean toggleFavorite(Context context, int flowerId, int supplierId, String flowerName) {
         if (context == null) return false;
         if (flowerId <= 0 && (flowerName == null || flowerName.trim().isEmpty())) return false;
         int userId = resolveActiveUserId(context);
         if (userId <= 0) return false;
-        boolean newState = !isFavorite(context, flowerId, flowerName);
-        setFavorite(context, flowerId, flowerName, newState);
+        boolean newState = !isFavorite(context, flowerId, supplierId, flowerName);
+        setFavorite(context, flowerId, supplierId, flowerName, newState);
         return newState;
     }
 
@@ -179,11 +234,22 @@ public class WishlistManager {
                 if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
                     List<Integer> ids = response.body().getFlowerIds();
                     List<String> names = response.body().getFlowerNames();
+                    Set<String> existingKeys = readScopedKeys(appCtx, userId);
                     Set<String> serverKeys = new HashSet<>();
                     if (ids != null && !ids.isEmpty()) {
                         for (Integer id : ids) {
                             if (id != null && id > 0) {
-                                serverKeys.add("id_" + id);
+                                String prefix = "id_" + id + "_sup_";
+                                boolean hasSupplierSpecific = false;
+                                for (String ek : existingKeys) {
+                                    if (ek.startsWith(prefix)) {
+                                        serverKeys.add(ek);
+                                        hasSupplierSpecific = true;
+                                    }
+                                }
+                                if (!hasSupplierSpecific) {
+                                    serverKeys.add("id_" + id);
+                                }
                             }
                         }
                     } else if (names != null) {

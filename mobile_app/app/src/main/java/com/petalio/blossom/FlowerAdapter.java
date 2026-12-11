@@ -38,6 +38,8 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
     private OnFlowerCountChangedListener countListener;
     private int lastAnimatedPosition = -1;
     private final FastOutSlowInInterpolator entranceInterpolator = new FastOutSlowInInterpolator();
+    private int activeSupplierFilterId = 0;
+    private String activeSupplierFilterName = "";
 
     public FlowerAdapter(Context context, List<WishlistManager.FlowerItem> items) {
         this.context = context;
@@ -142,6 +144,12 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
     }
 
     public void applyFilter(String query, String category, String availability, int minPrice, int maxPrice, String subTab, String priceOption, int supplierId) {
+        applyFilter(query, category, availability, minPrice, maxPrice, subTab, priceOption, supplierId, "");
+    }
+
+    public void applyFilter(String query, String category, String availability, int minPrice, int maxPrice, String subTab, String priceOption, int supplierId, String supplierName) {
+        this.activeSupplierFilterId = supplierId;
+        this.activeSupplierFilterName = (supplierName != null) ? supplierName.trim() : "";
         displayedList.clear();
         lastAnimatedPosition = -1;
         String q = (query != null) ? query.trim().toLowerCase(Locale.US) : "";
@@ -329,9 +337,14 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
         holder.tvFlowerName.setText(flower.name);
 
         if (holder.tvFlowerSupplier != null) {
-            String supLabel = (flower.supplierName != null && !flower.supplierName.trim().isEmpty())
-                    ? flower.supplierName.trim()
-                    : "Petalio Partner Farm";
+            String supLabel;
+            if (activeSupplierFilterId > 0 && !activeSupplierFilterName.isEmpty()) {
+                supLabel = activeSupplierFilterName;
+            } else if (flower.supplierName != null && !flower.supplierName.trim().isEmpty()) {
+                supLabel = flower.supplierName.trim();
+            } else {
+                supLabel = "Petalio Partner Farm";
+            }
             holder.tvFlowerSupplier.setText(supLabel);
         }
 
@@ -381,15 +394,16 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
                 0.15f
         );
 
-        // Wishlist Favorite state
-        boolean isFav = WishlistManager.isFavorite(context, flower.id, flower.name);
+        // Wishlist Favorite state (scoped per flower + supplier)
+        final int favSupplierId = (activeSupplierFilterId > 0) ? activeSupplierFilterId : flower.supplierId;
+        boolean isFav = WishlistManager.isFavorite(context, flower.id, favSupplierId, flower.name);
         updateFavIcon(holder.btnFlowerFav, isFav);
 
         holder.btnFlowerFav.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 AnimationUtilsHelper.playHeartBounce(holder.btnFlowerFav);
-                boolean newState = WishlistManager.toggleFavorite(context, flower.id, flower.name);
+                boolean newState = WishlistManager.toggleFavorite(context, flower.id, favSupplierId, flower.name);
                 updateFavIcon(holder.btnFlowerFav, newState);
                 Toast.makeText(context, newState ? "Added " + flower.name + " to Wishlist" : "Removed " + flower.name + " from Wishlist", Toast.LENGTH_SHORT).show();
             }
@@ -416,8 +430,11 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
                 intent.putExtra("FLOWER_SOLD", flower.soldCount);
                 intent.putExtra("FLOWER_RATING", flower.avgRating);
                 intent.putExtra("FLOWER_REVIEWS", flower.reviewCount);
-                intent.putExtra("FLOWER_SUPPLIER_ID", flower.supplierId);
-                intent.putExtra("FLOWER_SUPPLIER_NAME", flower.supplierName);
+                int detailSupId = (activeSupplierFilterId > 0) ? activeSupplierFilterId : flower.supplierId;
+                String detailSupName = (activeSupplierFilterId > 0 && !activeSupplierFilterName.isEmpty())
+                        ? activeSupplierFilterName : flower.supplierName;
+                intent.putExtra("FLOWER_SUPPLIER_ID", detailSupId);
+                intent.putExtra("FLOWER_SUPPLIER_NAME", detailSupName);
                 intent.putExtra("FLOWER_SUPPLIER_CITY", flower.supplierCity);
 
                 if (context instanceof Activity) {
@@ -454,6 +471,9 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
                             Toast.makeText(context, "Stock limit reached", Toast.LENGTH_SHORT).show();
                             return;
                         }
+                        int cartSupId = (activeSupplierFilterId > 0) ? activeSupplierFilterId : flower.supplierId;
+                        String cartSupName = (activeSupplierFilterId > 0 && !activeSupplierFilterName.isEmpty())
+                                ? activeSupplierFilterName : flower.supplierName;
                         cartManager.addItem(new CartManager.CartItem(
                                 flower.id,
                                 flower.name,
@@ -461,7 +481,9 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
                                 flower.price,
                                 1,
                                 flower.name.toLowerCase(),
-                                flower.available
+                                flower.available,
+                                cartSupId,
+                                cartSupName
                         ));
                         Toast.makeText(context, "Added " + flower.name + " to Cart!", Toast.LENGTH_SHORT).show();
                         if (context instanceof CustomerMainActivity) {

@@ -35,12 +35,18 @@ public class CartManager {
         private int quantity;
         private String imageUrl;
         private int maxStock;
+        private int supplierId;
+        private String supplierName;
 
         public CartItem(int flowerId, String name, String category, int unitPrice, int quantity, String imageUrl) {
-            this(flowerId, name, category, unitPrice, quantity, imageUrl, 0);
+            this(flowerId, name, category, unitPrice, quantity, imageUrl, 0, 0, "");
         }
 
         public CartItem(int flowerId, String name, String category, int unitPrice, int quantity, String imageUrl, int maxStock) {
+            this(flowerId, name, category, unitPrice, quantity, imageUrl, maxStock, 0, "");
+        }
+
+        public CartItem(int flowerId, String name, String category, int unitPrice, int quantity, String imageUrl, int maxStock, int supplierId, String supplierName) {
             this.flowerId = flowerId;
             this.name = name;
             this.category = category;
@@ -48,6 +54,8 @@ public class CartManager {
             this.quantity = quantity;
             this.imageUrl = imageUrl;
             this.maxStock = Math.max(0, maxStock);
+            this.supplierId = supplierId;
+            this.supplierName = supplierName != null ? supplierName : "";
         }
 
         public int getFlowerId() { return flowerId; }
@@ -59,6 +67,10 @@ public class CartManager {
         public String getImageUrl() { return imageUrl != null ? imageUrl : ""; }
         public int getMaxStock() { return maxStock; }
         public void setMaxStock(int maxStock) { this.maxStock = Math.max(0, maxStock); }
+        public int getSupplierId() { return supplierId; }
+        public void setSupplierId(int supplierId) { this.supplierId = supplierId; }
+        public String getSupplierName() { return supplierName != null ? supplierName : ""; }
+        public void setSupplierName(String supplierName) { this.supplierName = supplierName != null ? supplierName : ""; }
         public int getTotalPrice() { return unitPrice * quantity; }
     }
 
@@ -136,8 +148,10 @@ public class CartManager {
         List<CartItem> items = getItems();
         boolean found = false;
         for (CartItem item : items) {
-            if (item.getFlowerId() == newItem.getFlowerId() ||
-                    (item.getName() != null && item.getName().equalsIgnoreCase(newItem.getName()))) {
+            boolean sameFlower = (item.getFlowerId() == newItem.getFlowerId() ||
+                    (item.getName() != null && item.getName().equalsIgnoreCase(newItem.getName())));
+            boolean sameSupplier = (item.getSupplierId() == newItem.getSupplierId());
+            if (sameFlower && sameSupplier) {
                 int effectiveMax = newItem.getMaxStock() > 0 ? newItem.getMaxStock() : item.getMaxStock();
                 if (effectiveMax > 0) {
                     item.setMaxStock(effectiveMax);

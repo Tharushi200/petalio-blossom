@@ -400,23 +400,52 @@ public class BrowseFragment extends Fragment {
         List<WishlistManager.FlowerItem> liveItems = new ArrayList<>();
         if (dtos == null) return liveItems;
         for (FlowerDto dto : dtos) {
-            WishlistManager.FlowerItem item = new WishlistManager.FlowerItem(
-                    dto.getFlowerId(),
-                    dto.getName(),
-                    dto.getCategory(),
-                    (int) Math.round(dto.getUnitPrice()),
-                    dto.getStockQuantity(),
-                    dto.getName().toLowerCase().replace(" ", "_"),
-                    dto.getSoldCount(),
-                    dto.getAvgRating(),
-                    dto.getReviewCount(),
-                    dto.getCreatedAt()
-            );
-            item.supplierId = dto.getSupplierId();
-            item.supplierIds = dto.getSupplierIds();
-            item.supplierName = dto.getSupplierName();
-            item.supplierCity = dto.getSupplierCity();
-            liveItems.add(item);
+            List<FlowerDto.SupplierOfferDto> offers = dto.getSupplierOffers();
+            if (offers != null && offers.size() > 1) {
+                for (FlowerDto.SupplierOfferDto offer : offers) {
+                    int offerPrice = offer.getSupplyPrice() > 0
+                            ? (int) Math.round(offer.getSupplyPrice())
+                            : (int) Math.round(dto.getUnitPrice());
+                    int offerStock = offer.getSupplyCapacity() > 0
+                            ? offer.getSupplyCapacity()
+                            : dto.getStockQuantity();
+                    WishlistManager.FlowerItem item = new WishlistManager.FlowerItem(
+                            dto.getFlowerId(),
+                            dto.getName(),
+                            dto.getCategory(),
+                            offerPrice,
+                            offerStock,
+                            dto.getName().toLowerCase().replace(" ", "_"),
+                            dto.getSoldCount(),
+                            dto.getAvgRating(),
+                            dto.getReviewCount(),
+                            dto.getCreatedAt()
+                    );
+                    item.supplierId = offer.getSupplierId();
+                    item.supplierIds = Collections.singletonList(offer.getSupplierId());
+                    item.supplierName = offer.getSupplierName();
+                    item.supplierCity = offer.getSupplierCity();
+                    liveItems.add(item);
+                }
+            } else {
+                WishlistManager.FlowerItem item = new WishlistManager.FlowerItem(
+                        dto.getFlowerId(),
+                        dto.getName(),
+                        dto.getCategory(),
+                        (int) Math.round(dto.getUnitPrice()),
+                        dto.getStockQuantity(),
+                        dto.getName().toLowerCase().replace(" ", "_"),
+                        dto.getSoldCount(),
+                        dto.getAvgRating(),
+                        dto.getReviewCount(),
+                        dto.getCreatedAt()
+                );
+                item.supplierId = dto.getSupplierId();
+                item.supplierIds = dto.getSupplierIds();
+                item.supplierName = dto.getSupplierName();
+                item.supplierCity = dto.getSupplierCity();
+                liveItems.add(item);
+            }
         }
         return liveItems;
     }
@@ -436,9 +465,20 @@ public class BrowseFragment extends Fragment {
                     || !a.getName().equals(b.getName())
                     || !a.getCategory().equals(b.getCategory())
                     || a.getSupplierId() != b.getSupplierId()
+                    || !a.getSupplierIds().equals(b.getSupplierIds())
+                    || a.getSupplierOffers().size() != b.getSupplierOffers().size()
                     || !a.getSupplierName().equals(b.getSupplierName())
                     || !a.getCreatedAt().equals(b.getCreatedAt())) {
                 return true;
+            }
+            List<FlowerDto.SupplierOfferDto> oa = a.getSupplierOffers();
+            List<FlowerDto.SupplierOfferDto> ob = b.getSupplierOffers();
+            for (int j = 0; j < oa.size(); j++) {
+                if (oa.get(j).getSupplierId() != ob.get(j).getSupplierId()
+                        || oa.get(j).getSupplyCapacity() != ob.get(j).getSupplyCapacity()
+                        || Math.round(oa.get(j).getSupplyPrice()) != Math.round(ob.get(j).getSupplyPrice())) {
+                    return true;
+                }
             }
         }
         return false;
@@ -791,7 +831,7 @@ public class BrowseFragment extends Fragment {
     private void applyFilters() {
         if (!isAdded() || getContext() == null || flowerAdapter == null) return;
 
-        flowerAdapter.applyFilter(currentSearchQuery, filterCategory, filterAvailability, filterMinPrice, filterMaxPrice, currentSubTab, selectedPriceOption, activeFilterSupplierId);
+        flowerAdapter.applyFilter(currentSearchQuery, filterCategory, filterAvailability, filterMinPrice, filterMaxPrice, currentSubTab, selectedPriceOption, activeFilterSupplierId, activeFilterSupplierName);
     }
 
     private void hideKeyboard() {
