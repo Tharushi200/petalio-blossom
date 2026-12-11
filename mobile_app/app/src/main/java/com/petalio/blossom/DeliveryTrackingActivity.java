@@ -431,7 +431,9 @@ public class DeliveryTrackingActivity extends AppCompatActivity {
         if (status == null)
             return "Pending";
         String upper = status.toUpperCase();
-        if (upper.contains("PREPAR"))
+        if (upper.contains("READY"))
+            return "Ready for Dispatch";
+        if (upper.contains("PREPAR") || upper.contains("PROCESS") || upper.contains("CONFIRM"))
             return "Preparing";
         if (upper.contains("DISPATCH") || upper.contains("TRANSIT") || upper.contains("SHIP") || upper.contains("WAY"))
             return "On the Way";
@@ -492,7 +494,7 @@ public class DeliveryTrackingActivity extends AppCompatActivity {
         String s = (rawStatus != null ? rawStatus : "").toUpperCase();
         boolean isCancelled = s.contains("CANCEL");
         int step = 1;
-        if (s.contains("PREPAR") || s.contains("CONFIRM")) {
+        if (s.contains("PREPAR") || s.contains("CONFIRM") || s.contains("READY") || s.contains("PROCESS")) {
             step = 2;
         } else if (s.contains("DISPATCH") || s.contains("TRANSIT") || s.contains("SHIP") || s.contains("WAY")) {
             step = 3;

@@ -221,7 +221,7 @@ public class OrdersAdapter extends RecyclerView.Adapter<OrdersAdapter.OrderViewH
             String s = (rawStatus != null ? rawStatus : "").toUpperCase();
             boolean isCancelled = s.contains("CANCEL");
             int step = 1;
-            if (s.contains("PREPAR") || s.contains("CONFIRM")) {
+            if (s.contains("PREPAR") || s.contains("CONFIRM") || s.contains("READY") || s.contains("PROCESS")) {
                 step = 2;
             } else if (s.contains("DISPATCH") || s.contains("TRANSIT") || s.contains("SHIP") || s.contains("WAY")) {
                 step = 3;
@@ -302,7 +302,8 @@ public class OrdersAdapter extends RecyclerView.Adapter<OrdersAdapter.OrderViewH
         private String formatStatusLabel(String status) {
             if (status == null) return "Pending";
             String upper = status.toUpperCase();
-            if (upper.contains("PREPAR")) return "Preparing";
+            if (upper.contains("READY")) return "Ready for Dispatch";
+            if (upper.contains("PREPAR") || upper.contains("PROCESS") || upper.contains("CONFIRM")) return "Preparing";
             if (upper.contains("DISPATCH") || upper.contains("TRANSIT") || upper.contains("SHIP") || upper.contains("WAY")) return "On the Way";
             if (upper.contains("DELIVER")) return "Delivered";
             if (upper.contains("CANCEL")) return "Cancelled";

@@ -42,7 +42,10 @@ public class LoginActivity extends AppCompatActivity {
     private ImageView ivLogo;
     private TextView tvTagline;
     private CardView cardLoginForm;
-    private TextView btnRoleCustomer, btnRoleSupplier, tvRoleHint;
+    private View btnRoleCustomer, btnRoleSupplier;
+    private ImageView ivRoleCustomer, ivRoleSupplier;
+    private TextView tvRoleCustomer, tvRoleSupplier;
+    private TextView tvRoleHint;
     private TextInputLayout tilEmail, tilPassword;
     private TextInputEditText etEmail, etPassword;
     private Button btnLogin;
@@ -73,6 +76,10 @@ public class LoginActivity extends AppCompatActivity {
         cardLoginForm = findViewById(R.id.cardLoginForm);
         btnRoleCustomer = findViewById(R.id.btnRoleCustomer);
         btnRoleSupplier = findViewById(R.id.btnRoleSupplier);
+        ivRoleCustomer = findViewById(R.id.ivRoleCustomer);
+        tvRoleCustomer = findViewById(R.id.tvRoleCustomer);
+        ivRoleSupplier = findViewById(R.id.ivRoleSupplier);
+        tvRoleSupplier = findViewById(R.id.tvRoleSupplier);
         tvRoleHint = findViewById(R.id.tvRoleHint);
         tilEmail = findViewById(R.id.tilEmail);
         tilPassword = findViewById(R.id.tilPassword);
@@ -131,15 +138,17 @@ public class LoginActivity extends AppCompatActivity {
         selectedRole = role;
         if ("CUSTOMER".equals(role)) {
             btnRoleCustomer.setBackgroundResource(R.drawable.bg_role_active);
-            btnRoleCustomer.setTextColor(ContextCompat.getColor(this, R.color.text_white));
-            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(btnRoleCustomer, android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_white)));
+            if (tvRoleCustomer != null) tvRoleCustomer.setTextColor(ContextCompat.getColor(this, R.color.text_white));
+            if (ivRoleCustomer != null) ivRoleCustomer.setImageTintList(android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_white)));
 
             btnRoleSupplier.setBackground(null);
-            btnRoleSupplier.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
-            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(btnRoleSupplier, android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_primary)));
+            if (tvRoleSupplier != null) tvRoleSupplier.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+            if (ivRoleSupplier != null) ivRoleSupplier.setImageTintList(android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_primary)));
 
-            tvRoleHint.setText("Order fresh flowers & track deliveries in real-time");
-            tvRoleHint.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            if (tvRoleHint != null) {
+                tvRoleHint.setText("Order fresh flowers & track deliveries in real-time");
+                tvRoleHint.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            }
             if (tilEmail != null) {
                 tilEmail.setHint("Customer Email");
             }
@@ -148,15 +157,17 @@ public class LoginActivity extends AppCompatActivity {
             }
         } else {
             btnRoleSupplier.setBackgroundResource(R.drawable.bg_role_active);
-            btnRoleSupplier.setTextColor(ContextCompat.getColor(this, R.color.text_white));
-            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(btnRoleSupplier, android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_white)));
+            if (tvRoleSupplier != null) tvRoleSupplier.setTextColor(ContextCompat.getColor(this, R.color.text_white));
+            if (ivRoleSupplier != null) ivRoleSupplier.setImageTintList(android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_white)));
 
             btnRoleCustomer.setBackground(null);
-            btnRoleCustomer.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
-            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(btnRoleCustomer, android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_primary)));
+            if (tvRoleCustomer != null) tvRoleCustomer.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+            if (ivRoleCustomer != null) ivRoleCustomer.setImageTintList(android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_primary)));
 
-            tvRoleHint.setText("Manage stock, confirm orders & view payout records");
-            tvRoleHint.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            if (tvRoleHint != null) {
+                tvRoleHint.setText("Manage stock, confirm orders & view payout records");
+                tvRoleHint.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            }
             if (tilEmail != null) {
                 tilEmail.setHint("Supplier Email");
             }
@@ -167,9 +178,6 @@ public class LoginActivity extends AppCompatActivity {
     }
 
     private void setupClickListeners() {
-        ivLogo.setOnClickListener(v -> showServerConfigDialog());
-        tvTagline.setOnClickListener(v -> showServerConfigDialog());
-
         btnLogin.setOnClickListener(v -> {
             v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).withEndAction(() -> {
                 v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
@@ -274,6 +282,7 @@ public class LoginActivity extends AppCompatActivity {
 
             @Override
             public void onFailure(Call<LoginResponse> call, Throwable t) {
+                android.util.Log.e("PETALIO_LOGIN", "Login onFailure (" + (call != null ? call.request().url() : "null") + "): " + t, t);
                 progressBar.setVisibility(View.GONE);
                 btnLogin.setEnabled(true);
 
@@ -284,62 +293,13 @@ public class LoginActivity extends AppCompatActivity {
         });
     }
 
-    private void showServerConfigDialog() {
-        View dialogView = getLayoutInflater().inflate(R.layout.dialog_server_config, null);
-
-        TextView tvCurrentServerUrl = dialogView.findViewById(R.id.tvCurrentServerUrl);
-        com.google.android.material.textfield.TextInputEditText etServerHost = dialogView.findViewById(R.id.etServerHost);
-        Button btnQuickUsb = dialogView.findViewById(R.id.btnQuickUsb);
-        Button btnQuickWifi = dialogView.findViewById(R.id.btnQuickWifi);
-        Button btnCancel = dialogView.findViewById(R.id.btnCancelServerConfig);
-        Button btnSave = dialogView.findViewById(R.id.btnSaveServerConfig);
-
-        String currentUrl = ApiClient.getBaseUrl(this);
-        tvCurrentServerUrl.setText(currentUrl);
-        String cleanHost = currentUrl.endsWith("/api/")
-                ? currentUrl.substring(0, currentUrl.length() - 5)
-                : currentUrl;
-        if (cleanHost.startsWith("http://")) {
-            cleanHost = cleanHost.substring("http://".length());
-        }
-        etServerHost.setText(cleanHost);
-
-        androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setView(dialogView)
-                .setCancelable(true)
-                .create();
-
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-        }
-
-        btnQuickUsb.setOnClickListener(v -> etServerHost.setText("127.0.0.1:5000"));
-        btnQuickWifi.setOnClickListener(v -> etServerHost.setText("192.168.137.1:5000"));
-        btnCancel.setOnClickListener(v -> dialog.dismiss());
-
-        btnSave.setOnClickListener(v -> {
-            String text = etServerHost.getText() != null ? etServerHost.getText().toString().trim() : "";
-            if (!text.isEmpty()) {
-                ApiClient.updateServerEndpoint(this, text);
-                Toast.makeText(this, "Server updated: " + ApiClient.getBaseUrl(this), Toast.LENGTH_SHORT).show();
-                dialog.dismiss();
-            }
-        });
-
-        dialog.show();
-    }
-
     private void saveUserSession(UserDto user) {
         if (user == null) return;
         int prevUserId = PetalioUserPrefs.getUserId(this);
         String prevRole = PetalioUserPrefs.getUserRole(this);
 
         // Session isolation: If switching accounts or changing roles, purge all prior user state
-        if (prevUserId > 0 && (prevUserId != user.getUserId() || !user.getRole().equalsIgnoreCase(prevRole))) {
-            PetalioUserPrefs.clear(this);
-        } else {
-            BrowseFragment.clearCache();
-        }
+        SessionManager.getInstance().isolateSessionOnAccountSwitch(this, user.getUserId(), user.getRole());
 
         if ("SUPPLIER".equalsIgnoreCase(user.getRole())) {
             CartManager.getInstance(this).clearCart();

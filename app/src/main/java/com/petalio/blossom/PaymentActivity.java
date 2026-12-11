@@ -1,22 +1,16 @@
 package com.petalio.blossom;
 
 import android.app.DatePickerDialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.text.Editable;
-import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
@@ -36,23 +30,23 @@ import retrofit2.Response;
 
 /**
  * O2. Digital Payment Activity for Petalio Blossom.
- * Supports interactive Credit/Debit Card mode (with live VISA/Mastercard brand detection
- * and auto-formatted 4-digit groups) and Direct Bank Transfer mode (with corporate account
- * details, 1-tap copy, and transfer reference validation).
+ * Supports Credit/Debit Card mode (accepting test/dummy card details)
+ * and Cash on Delivery (COD) mode, along with inline delivery details.
  */
 public class PaymentActivity extends AppCompatActivity {
 
     private View btnBackPayment;
-    private View cardCardDetails, cardBankTransferDetails;
+    private View cardCardDetails, cardCodDetails;
     private TextView tvPaymentOrderId, tvPaymentDeliveryDate, tvPaymentSummaryAmount;
-    private TextView tvCardBrandBadge, tvTransferRemarkNote, tvBankAccNumber;
-    private EditText etCardNumber, etCardExpiry, etCardCVV, etBankReference;
-    private Button btnCopyAccountNo, btnBankTransferOption, btnPayTotal;
+    private TextView tvCardBrandBadge;
+    private EditText etDeliveryAddress, etDeliveryCity, etDeliveryPhone;
+    private EditText etCardNumber, etCardExpiry, etCardCVV;
+    private Button btnCodOption, btnPayTotal;
 
     private int totalAmount = 0;
     private String orderId = "";
     private String deliveryDate = "Tomorrow";
-    private boolean isBankTransferSelected = false;
+    private boolean isCodSelected = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -67,23 +61,29 @@ public class PaymentActivity extends AppCompatActivity {
     private void initViews() {
         btnBackPayment = findViewById(R.id.btnBackPayment);
         cardCardDetails = findViewById(R.id.cardCardDetails);
-        cardBankTransferDetails = findViewById(R.id.cardBankTransferDetails);
+        cardCodDetails = findViewById(R.id.cardCodDetails);
 
         tvPaymentOrderId = findViewById(R.id.tvPaymentOrderId);
         tvPaymentDeliveryDate = findViewById(R.id.tvPaymentDeliveryDate);
         tvPaymentSummaryAmount = findViewById(R.id.tvPaymentSummaryAmount);
 
         tvCardBrandBadge = findViewById(R.id.tvCardBrandBadge);
-        tvTransferRemarkNote = findViewById(R.id.tvTransferRemarkNote);
-        tvBankAccNumber = findViewById(R.id.tvBankAccNumber);
+
+        etDeliveryAddress = findViewById(R.id.etDeliveryAddress);
+        etDeliveryCity = findViewById(R.id.etDeliveryCity);
+        etDeliveryPhone = findViewById(R.id.etDeliveryPhone);
 
         etCardNumber = findViewById(R.id.etCardNumber);
         etCardExpiry = findViewById(R.id.etCardExpiry);
         etCardCVV = findViewById(R.id.etCardCVV);
-        etBankReference = findViewById(R.id.etBankReference);
 
-        btnCopyAccountNo = findViewById(R.id.btnCopyAccountNo);
-        btnBankTransferOption = findViewById(R.id.btnBankTransferOption);
+        btnCodOption = findViewById(R.id.btnCodOption);
+        if (btnCodOption != null) {
+            btnCodOption.setVisibility(View.GONE);
+        }
+        if (cardCodDetails != null) {
+            cardCodDetails.setVisibility(View.GONE);
+        }
         btnPayTotal = findViewById(R.id.btnPayTotal);
     }
 
@@ -117,21 +117,27 @@ public class PaymentActivity extends AppCompatActivity {
         tvPaymentSummaryAmount.setText("Rs. " + totalAmount);
         btnPayTotal.setText("Pay Rs. " + totalAmount);
 
-        if (tvTransferRemarkNote != null) {
-            tvTransferRemarkNote.setText("Include Order ID (" + orderId + ") in transfer remarks");
-        }
         if (tvCardBrandBadge != null) {
             tvCardBrandBadge.setText("VISA");
+        }
+
+        String savedAddr = PetalioUserPrefs.getUserAddress(this);
+        String savedCity = PetalioUserPrefs.getUserCity(this);
+        if (etDeliveryAddress != null && savedAddr != null && !savedAddr.trim().isEmpty()) {
+            etDeliveryAddress.setText(savedAddr);
+        }
+        if (etDeliveryCity != null && savedCity != null && !savedCity.trim().isEmpty()) {
+            etDeliveryCity.setText(savedCity);
+        }
+        if (etDeliveryPhone != null) {
+            etDeliveryPhone.setText("");
         }
     }
 
     private void setupListeners() {
         AnimationUtilsHelper.applyPressScale(btnBackPayment);
-        AnimationUtilsHelper.applyPressScale(btnBankTransferOption);
+        AnimationUtilsHelper.applyPressScale(btnCodOption);
         AnimationUtilsHelper.applyPressScale(btnPayTotal);
-        if (btnCopyAccountNo != null) {
-            AnimationUtilsHelper.applyPressScale(btnCopyAccountNo);
-        }
 
         btnBackPayment.setOnClickListener(v -> supportFinishAfterTransition());
 
@@ -139,18 +145,6 @@ public class PaymentActivity extends AppCompatActivity {
         if (tvPaymentDeliveryDate != null) {
             AnimationUtilsHelper.applyPressScale(tvPaymentDeliveryDate);
             tvPaymentDeliveryDate.setOnClickListener(v -> openDeliveryDatePicker());
-        }
-
-        // 1-Tap Copy Account Number
-        if (btnCopyAccountNo != null) {
-            btnCopyAccountNo.setOnClickListener(v -> {
-                ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                ClipData clip = ClipData.newPlainText("Bank Account Number", "8014928410");
-                if (clipboard != null) {
-                    clipboard.setPrimaryClip(clip);
-                    Toast.makeText(this, "Bank account number copied", Toast.LENGTH_SHORT).show();
-                }
-            });
         }
 
         // Live Card Network Detection & Auto-Grouping into 4-digit blocks
@@ -200,61 +194,113 @@ public class PaymentActivity extends AppCompatActivity {
             });
         }
 
-        // Mode switch between Card and Direct Bank Transfer
-        btnBankTransferOption.setOnClickListener(v -> {
-            isBankTransferSelected = !isBankTransferSelected;
-            if (isBankTransferSelected) {
+        // Mode switch between Card and Cash on Delivery
+        btnCodOption.setOnClickListener(v -> {
+            isCodSelected = !isCodSelected;
+            if (isCodSelected) {
                 if (cardCardDetails != null) cardCardDetails.setVisibility(View.GONE);
-                if (cardBankTransferDetails != null) cardBankTransferDetails.setVisibility(View.VISIBLE);
-                btnBankTransferOption.setText("Use credit or debit card instead");
-                btnPayTotal.setText("Confirm Bank Transfer • Rs. " + totalAmount);
+                if (cardCodDetails != null) cardCodDetails.setVisibility(View.VISIBLE);
+                btnCodOption.setText("Use credit or debit card instead");
+                btnPayTotal.setText("Confirm Cash on Delivery • Rs. " + totalAmount);
             } else {
                 if (cardCardDetails != null) cardCardDetails.setVisibility(View.VISIBLE);
-                if (cardBankTransferDetails != null) cardBankTransferDetails.setVisibility(View.GONE);
-                btnBankTransferOption.setText("Use bank transfer instead");
+                if (cardCodDetails != null) cardCodDetails.setVisibility(View.GONE);
+                btnCodOption.setText("Use Cash on Delivery instead");
                 btnPayTotal.setText("Pay Rs. " + totalAmount);
             }
         });
 
-        // Submit Payment Action
+        // Submit Payment / Order Action
         btnPayTotal.setOnClickListener(v -> {
-            if (isBankTransferSelected) {
-                // Validate Bank Transfer Reference
-                String ref = etBankReference != null && etBankReference.getText() != null
-                        ? etBankReference.getText().toString().trim() : "";
-                if (ref.isEmpty()) {
-                    if (etBankReference != null) {
-                        etBankReference.setError("Please enter transfer reference or slip number");
-                        etBankReference.requestFocus();
-                    }
-                    return;
+            String address = etDeliveryAddress != null && etDeliveryAddress.getText() != null
+                    ? etDeliveryAddress.getText().toString().trim() : "";
+            String city = etDeliveryCity != null && etDeliveryCity.getText() != null
+                    ? etDeliveryCity.getText().toString().trim() : "";
+            String phone = etDeliveryPhone != null && etDeliveryPhone.getText() != null
+                    ? etDeliveryPhone.getText().toString().trim() : "";
+
+            if (address.isEmpty()) {
+                if (etDeliveryAddress != null) {
+                    etDeliveryAddress.setError("Please enter delivery address");
+                    etDeliveryAddress.requestFocus();
                 }
-            } else {
-                // Validate Card input details
+                return;
+            }
+            if (address.length() < 5) {
+                if (etDeliveryAddress != null) {
+                    etDeliveryAddress.setError("Enter a valid delivery address (min 5 characters)");
+                    etDeliveryAddress.requestFocus();
+                }
+                return;
+            }
+            if (city.isEmpty() || !city.matches("^[a-zA-Z\\s.\\-]{2,}$")) {
+                if (etDeliveryCity != null) {
+                    etDeliveryCity.setError("Please enter a valid delivery city");
+                    etDeliveryCity.requestFocus();
+                }
+                return;
+            }
+            String cleanPhone = phone.replaceAll("[\\s\\-()]", "");
+            if (cleanPhone.isEmpty() || !cleanPhone.matches("^(?:\\+94|0)?[0-9]{9,10}$")) {
+                if (etDeliveryPhone != null) {
+                    etDeliveryPhone.setError("Enter a valid 10-digit phone number (e.g. 0771234567)");
+                    etDeliveryPhone.requestFocus();
+                }
+                return;
+            }
+
+            if (!isCodSelected) {
                 String rawCard = etCardNumber.getText() != null ? etCardNumber.getText().toString().trim() : "";
+                String cardDigits = rawCard.replaceAll("[\\s\\-]", "");
                 String expiry = etCardExpiry.getText() != null ? etCardExpiry.getText().toString().trim() : "";
                 String cvv = etCardCVV.getText() != null ? etCardCVV.getText().toString().trim() : "";
 
-                String cleanCard = rawCard.replaceAll("[\\s-]", "");
-                if (cleanCard.length() != 16 || !cleanCard.matches("^[0-9]{16}$")) {
-                    etCardNumber.setError("Please enter a valid 16-digit card number");
+                if (cardDigits.isEmpty()) {
+                    etCardNumber.setError("Please enter your 16-digit card number");
+                    etCardNumber.requestFocus();
+                    return;
+                }
+                if (!cardDigits.matches("^\\d{16}$") || cardDigits.matches("^0+$")) {
+                    etCardNumber.setError("Card number must be 16 valid digits");
                     etCardNumber.requestFocus();
                     return;
                 }
 
-                if (!expiry.matches("^(0[1-9]|1[0-2])\\/?([0-9]{2})$")) {
-                    etCardExpiry.setError("Expiry required in MM/YY format (e.g. 08/28)");
+                if (expiry.isEmpty()) {
+                    etCardExpiry.setError("Please enter expiry date (MM/YY)");
                     etCardExpiry.requestFocus();
                     return;
                 }
-                if (isCardExpired(expiry)) {
-                    etCardExpiry.setError("Card expiry date cannot be in the past");
+                if (!expiry.matches("^(0[1-9]|1[0-2])/\\d{2}$")) {
+                    etCardExpiry.setError("Use valid MM/YY format (e.g. 12/28)");
+                    etCardExpiry.requestFocus();
+                    return;
+                }
+                try {
+                    String[] expParts = expiry.split("/");
+                    int expMonth = Integer.parseInt(expParts[0]);
+                    int expYear = 2000 + Integer.parseInt(expParts[1]);
+                    Calendar now = Calendar.getInstance();
+                    int curYear = now.get(Calendar.YEAR);
+                    int curMonth = now.get(Calendar.MONTH) + 1;
+                    if (expYear < curYear || (expYear == curYear && expMonth < curMonth)) {
+                        etCardExpiry.setError("Card has expired");
+                        etCardExpiry.requestFocus();
+                        return;
+                    }
+                } catch (Exception e) {
+                    etCardExpiry.setError("Invalid expiry date");
                     etCardExpiry.requestFocus();
                     return;
                 }
 
-                if (!cvv.matches("^[0-9]{3,4}$")) {
-                    etCardCVV.setError("Enter 3 or 4-digit CVV");
+                if (cvv.isEmpty()) {
+                    etCardCVV.setError("Please enter CVV");
+                    etCardCVV.requestFocus();
+                    return;
+                }
+                if (!cvv.matches("^\\d{3,4}$")) {
+                    etCardCVV.setError("CVV must be 3 or 4 digits");
                     etCardCVV.requestFocus();
                     return;
                 }
@@ -273,29 +319,18 @@ public class PaymentActivity extends AppCompatActivity {
                 return;
             }
 
-            String address = PetalioUserPrefs.getUserAddress(this);
-            String city = PetalioUserPrefs.getUserCity(this);
-            if (address.trim().isEmpty() && city.trim().isEmpty()) {
-                promptForDeliveryAddress(customerId, cartItems);
-                return;
-            }
+            PetalioUserPrefs.saveCustomerInfo(
+                    PaymentActivity.this,
+                    customerId,
+                    customerId,
+                    PetalioUserPrefs.getUserName(PaymentActivity.this),
+                    PetalioUserPrefs.getUserEmail(PaymentActivity.this),
+                    phone.isEmpty() ? PetalioUserPrefs.getUserPhone(PaymentActivity.this) : phone,
+                    address,
+                    city
+            );
             submitOrderToServer(customerId, address, city, cartItems);
         });
-    }
-
-    private boolean isCardExpired(String expiry) {
-        try {
-            String digits = expiry.replaceAll("\\D+", "");
-            if (digits.length() != 4) return false;
-            int expMonth = Integer.parseInt(digits.substring(0, 2));
-            int expYear = 2000 + Integer.parseInt(digits.substring(2, 4));
-            java.util.Calendar now = java.util.Calendar.getInstance();
-            int curYear = now.get(java.util.Calendar.YEAR);
-            int curMonth = now.get(java.util.Calendar.MONTH) + 1;
-            return expYear < curYear || (expYear == curYear && expMonth < curMonth);
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     private void openDeliveryDatePicker() {
@@ -328,66 +363,24 @@ public class PaymentActivity extends AppCompatActivity {
         dialog.show();
     }
 
-    private void promptForDeliveryAddress(int customerId, List<CartManager.CartItem> cartItems) {
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * getResources().getDisplayMetrics().density);
-        container.setPadding(pad, pad / 2, pad, 0);
-
-        final EditText etAddress = new EditText(this);
-        etAddress.setHint("Street / House No. (e.g. 42 Flower Rd, Colombo 07)");
-        etAddress.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        container.addView(etAddress);
-
-        final EditText etCity = new EditText(this);
-        etCity.setHint("City (e.g. Colombo)");
-        etCity.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        container.addView(etCity);
-
-        new AlertDialog.Builder(this)
-                .setTitle("Delivery Destination")
-                .setMessage("Enter where we should deliver your fresh blooms:")
-                .setView(container)
-                .setPositiveButton("Continue & Pay", (dialog, which) -> {
-                    String addr = etAddress.getText() != null ? etAddress.getText().toString().trim() : "";
-                    String city = etCity.getText() != null ? etCity.getText().toString().trim() : "";
-                    if (addr.length() < 4) {
-                        Toast.makeText(PaymentActivity.this, "Please enter a valid delivery address", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    PetalioUserPrefs.saveCustomerInfo(
-                            PaymentActivity.this,
-                            customerId,
-                            customerId,
-                            PetalioUserPrefs.getUserName(PaymentActivity.this),
-                            PetalioUserPrefs.getUserEmail(PaymentActivity.this),
-                            PetalioUserPrefs.getUserPhone(PaymentActivity.this),
-                            addr,
-                            city
-                    );
-                    submitOrderToServer(customerId, addr, city, cartItems);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
     private void submitOrderToServer(int customerId, String address, String city, List<CartManager.CartItem> cartItems) {
         btnPayTotal.setEnabled(false);
-        btnPayTotal.setText(isBankTransferSelected ? "Submitting Transfer..." : "Processing Transaction...");
+        btnPayTotal.setText(isCodSelected ? "Placing COD Order..." : "Processing Transaction...");
 
-        String payMethod = isBankTransferSelected ? "BANK_TRANSFER" : "CARD";
+        String payMethod = isCodSelected ? "CASH" : "CARD";
         final String itemsJson = new Gson().toJson(cartItems);
         List<OrderItemRequest> items = new ArrayList<>();
         for (CartManager.CartItem ci : cartItems) {
             items.add(new OrderItemRequest(
                     ci.getFlowerId(),
                     ci.getQuantity(),
-                    ci.getUnitPrice()
+                    ci.getUnitPrice(),
+                    ci.getSupplierId()
             ));
         }
 
-        String payRef = isBankTransferSelected
-                ? (etBankReference != null && etBankReference.getText() != null ? etBankReference.getText().toString().trim() : "")
+        String payRef = isCodSelected
+                ? ("COD-" + System.currentTimeMillis())
                 : ("CARD-" + System.currentTimeMillis());
 
         OrderRequest orderReq = new OrderRequest(
@@ -419,8 +412,8 @@ public class PaymentActivity extends AppCompatActivity {
                             }
                             int finalTotal = (int) Math.round(response.body().getTotalAmount());
 
-                            String msg = isBankTransferSelected
-                                    ? "Bank Transfer Recorded! Order " + confirmedCode + " placed."
+                            String msg = isCodSelected
+                                    ? "Order " + confirmedCode + " placed! Pay Cash on Delivery."
                                     : "Payment Successful! Order " + confirmedCode + " placed.";
                             Toast.makeText(PaymentActivity.this, msg, Toast.LENGTH_SHORT).show();
 
@@ -435,7 +428,7 @@ public class PaymentActivity extends AppCompatActivity {
                             overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
                         } else {
                             btnPayTotal.setEnabled(true);
-                            btnPayTotal.setText(isBankTransferSelected ? ("Confirm Bank Transfer • Rs. " + totalAmount) : ("Pay Rs. " + totalAmount));
+                            btnPayTotal.setText(isCodSelected ? ("Confirm Cash on Delivery • Rs. " + totalAmount) : ("Pay Rs. " + totalAmount));
                             String err = (response.body() != null && response.body().getMessage() != null && !response.body().getMessage().trim().isEmpty())
                                     ? response.body().getMessage()
                                     : ApiClient.extractErrorMessage(response, "Order could not be processed. Please try again.");
@@ -447,7 +440,7 @@ public class PaymentActivity extends AppCompatActivity {
                     public void onFailure(Call<OrderResponse> call, Throwable t) {
                         if (isFinishing() || isDestroyed()) return;
                         btnPayTotal.setEnabled(true);
-                        btnPayTotal.setText(isBankTransferSelected ? ("Confirm Bank Transfer • Rs. " + totalAmount) : ("Pay Rs. " + totalAmount));
+                        btnPayTotal.setText(isCodSelected ? ("Confirm Cash on Delivery • Rs. " + totalAmount) : ("Pay Rs. " + totalAmount));
                         Toast.makeText(PaymentActivity.this, "Network error: Could not place your order. Please check your connection and try again.", Toast.LENGTH_LONG).show();
                     }
                 });

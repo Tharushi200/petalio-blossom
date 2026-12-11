@@ -128,7 +128,15 @@ public class OrderNotificationsAdapter extends RecyclerView.Adapter<OrderNotific
                 } else {
                     message = "Your floral order " + orderCode + items + " is out for luxury same-day delivery.";
                 }
-            } else if (rawStatus.contains("PREPAR")) {
+            } else if (rawStatus.contains("READY")) {
+                title = "Order Ready";
+                badgeText = "Ready";
+                badgeBg = R.drawable.bg_badge_in_stock;
+                badgeTextColor = ContextCompat.getColor(context, R.color.primary_forest);
+                iconRes = R.drawable.ic_gift_box;
+                iconColor = ContextCompat.getColor(context, R.color.primary_forest);
+                message = "Your floral order " + orderCode + items + " is packed and ready for dispatch.";
+            } else if (rawStatus.contains("PREPAR") || rawStatus.contains("PROCESS") || rawStatus.contains("CONFIRM")) {
                 title = "Order Preparing";
                 badgeText = "Preparing";
                 badgeBg = R.drawable.bg_badge_pending_amber;

@@ -226,39 +226,81 @@ public class PaymentActivity extends AppCompatActivity {
                 }
                 return;
             }
-            if (city.isEmpty()) {
+            if (address.length() < 5) {
+                if (etDeliveryAddress != null) {
+                    etDeliveryAddress.setError("Enter a valid delivery address (min 5 characters)");
+                    etDeliveryAddress.requestFocus();
+                }
+                return;
+            }
+            if (city.isEmpty() || !city.matches("^[a-zA-Z\\s.\\-]{2,}$")) {
                 if (etDeliveryCity != null) {
-                    etDeliveryCity.setError("Please enter delivery city");
+                    etDeliveryCity.setError("Please enter a valid delivery city");
                     etDeliveryCity.requestFocus();
                 }
                 return;
             }
-            if (phone.isEmpty()) {
+            String cleanPhone = phone.replaceAll("[\\s\\-()]", "");
+            if (cleanPhone.isEmpty() || !cleanPhone.matches("^(?:\\+94|0)?[0-9]{9,10}$")) {
                 if (etDeliveryPhone != null) {
-                    etDeliveryPhone.setError("Please enter contact phone number");
+                    etDeliveryPhone.setError("Enter a valid 10-digit phone number (e.g. 0771234567)");
                     etDeliveryPhone.requestFocus();
                 }
                 return;
             }
 
             if (!isCodSelected) {
-                // Allow dummy/test card details as long as fields are non-empty
                 String rawCard = etCardNumber.getText() != null ? etCardNumber.getText().toString().trim() : "";
+                String cardDigits = rawCard.replaceAll("[\\s\\-]", "");
                 String expiry = etCardExpiry.getText() != null ? etCardExpiry.getText().toString().trim() : "";
                 String cvv = etCardCVV.getText() != null ? etCardCVV.getText().toString().trim() : "";
 
-                if (rawCard.isEmpty()) {
-                    etCardNumber.setError("Enter a card number (test/dummy allowed)");
+                if (cardDigits.isEmpty()) {
+                    etCardNumber.setError("Please enter your 16-digit card number");
                     etCardNumber.requestFocus();
                     return;
                 }
+                if (!cardDigits.matches("^\\d{16}$") || cardDigits.matches("^0+$")) {
+                    etCardNumber.setError("Card number must be 16 valid digits");
+                    etCardNumber.requestFocus();
+                    return;
+                }
+
                 if (expiry.isEmpty()) {
-                    etCardExpiry.setError("Enter expiry (e.g. 12/28)");
+                    etCardExpiry.setError("Please enter expiry date (MM/YY)");
                     etCardExpiry.requestFocus();
                     return;
                 }
+                if (!expiry.matches("^(0[1-9]|1[0-2])/\\d{2}$")) {
+                    etCardExpiry.setError("Use valid MM/YY format (e.g. 12/28)");
+                    etCardExpiry.requestFocus();
+                    return;
+                }
+                try {
+                    String[] expParts = expiry.split("/");
+                    int expMonth = Integer.parseInt(expParts[0]);
+                    int expYear = 2000 + Integer.parseInt(expParts[1]);
+                    Calendar now = Calendar.getInstance();
+                    int curYear = now.get(Calendar.YEAR);
+                    int curMonth = now.get(Calendar.MONTH) + 1;
+                    if (expYear < curYear || (expYear == curYear && expMonth < curMonth)) {
+                        etCardExpiry.setError("Card has expired");
+                        etCardExpiry.requestFocus();
+                        return;
+                    }
+                } catch (Exception e) {
+                    etCardExpiry.setError("Invalid expiry date");
+                    etCardExpiry.requestFocus();
+                    return;
+                }
+
                 if (cvv.isEmpty()) {
-                    etCardCVV.setError("Enter CVV (e.g. 123)");
+                    etCardCVV.setError("Please enter CVV");
+                    etCardCVV.requestFocus();
+                    return;
+                }
+                if (!cvv.matches("^\\d{3,4}$")) {
+                    etCardCVV.setError("CVV must be 3 or 4 digits");
                     etCardCVV.requestFocus();
                     return;
                 }
@@ -332,7 +374,8 @@ public class PaymentActivity extends AppCompatActivity {
             items.add(new OrderItemRequest(
                     ci.getFlowerId(),
                     ci.getQuantity(),
-                    ci.getUnitPrice()
+                    ci.getUnitPrice(),
+                    ci.getSupplierId()
             ));
         }
 

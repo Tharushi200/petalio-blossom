@@ -282,6 +282,7 @@ public class LoginActivity extends AppCompatActivity {
 
             @Override
             public void onFailure(Call<LoginResponse> call, Throwable t) {
+                android.util.Log.e("PETALIO_LOGIN", "Login onFailure (" + (call != null ? call.request().url() : "null") + "): " + t, t);
                 progressBar.setVisibility(View.GONE);
                 btnLogin.setEnabled(true);
 
