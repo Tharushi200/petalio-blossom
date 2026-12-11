@@ -57,6 +57,18 @@ async function initDatabaseTables() {
       await pool.query('ALTER TABLE supplier_flowers ADD COLUMN supplier_user_id INT DEFAULT 3');
     } catch (_) { }
     try {
+      await pool.query('ALTER TABLE order_items ADD COLUMN supplier_id INT NULL');
+    } catch (_) { }
+    try {
+      await pool.query('ALTER TABLE notifications ADD COLUMN review_id INT NULL');
+    } catch (_) { }
+    try {
+      await pool.query('ALTER TABLE notifications ADD COLUMN flower_id INT NULL');
+    } catch (_) { }
+    try {
+      await pool.query('ALTER TABLE notifications ADD COLUMN order_code VARCHAR(40) NULL');
+    } catch (_) { }
+    try {
       await pool.query('ALTER TABLE supplier_flowers ADD COLUMN flower_name VARCHAR(120) DEFAULT ""');
     } catch (_) { }
     try {
@@ -1648,8 +1660,8 @@ const buildSupplierFlowerPredicate = (flowerAlias, supplierId) => ({
 const buildSupplierOrderPredicate = (orderAlias, supplierId) => {
   const fl = buildSupplierFlowerPredicate('f_own', supplierId);
   return {
-    clause: `(${orderAlias}.supplier_id = ? OR (${orderAlias}.supplier_id IS NULL AND EXISTS (SELECT 1 FROM order_items oi_own JOIN flowers f_own ON oi_own.flower_id = f_own.flower_id WHERE oi_own.order_id = ${orderAlias}.order_id AND ${fl.clause})))`,
-    params: [supplierId, ...fl.params]
+    clause: `(EXISTS (SELECT 1 FROM order_items oi_sup WHERE oi_sup.order_id = ${orderAlias}.order_id AND oi_sup.supplier_id = ?) OR (NOT EXISTS (SELECT 1 FROM order_items oi_any WHERE oi_any.order_id = ${orderAlias}.order_id AND oi_any.supplier_id IS NOT NULL) AND (${orderAlias}.supplier_id = ? OR (${orderAlias}.supplier_id IS NULL AND EXISTS (SELECT 1 FROM order_items oi_own JOIN flowers f_own ON oi_own.flower_id = f_own.flower_id WHERE oi_own.order_id = ${orderAlias}.order_id AND ${fl.clause})))))`,
+    params: [supplierId, supplierId, ...fl.params]
   };
 };
 
@@ -1874,50 +1886,93 @@ app.get([
     const notifications = [];
     const seenIds = new Set();
 
-    // 1. Check MySQL notifications table
-    let tableQuery = 'SELECT id, notification_id, order_id, user_id, role, title, message, type, is_read, status, created_at FROM notifications';
+    // 1. Check MySQL notifications table (enriched with review & flower metadata for REVIEW alerts)
+    let tableQuery = `
+      SELECT
+        n.id, n.notification_id, n.order_id, n.user_id, n.role, n.title, n.message, n.type, n.is_read, n.status, n.created_at,
+        COALESCE(n.review_id, rr.review_id) AS review_id,
+        COALESCE(n.flower_id, rr.flower_id) AS flower_id,
+        COALESCE(NULLIF(TRIM(n.order_code), ''), o.order_code, '') AS order_code,
+        COALESCE(f.name, '') AS flower_name,
+        COALESCE(NULLIF(TRIM(c.customer_name), ''), u_c.name, '') AS customer_name,
+        rr.rating AS review_rating,
+        rr.comment AS review_comment,
+        rr.review_date AS review_date
+      FROM notifications n
+      LEFT JOIN rating_reviews rr ON (n.review_id IS NOT NULL AND rr.review_id = n.review_id)
+        OR (n.review_id IS NULL AND UPPER(COALESCE(n.type, '')) = 'REVIEW' AND n.order_id IS NOT NULL AND rr.order_id = n.order_id)
+      LEFT JOIN flowers f ON f.flower_id = COALESCE(n.flower_id, rr.flower_id)
+      LEFT JOIN orders o ON o.order_id = COALESCE(n.order_id, rr.order_id)
+      LEFT JOIN users u_c ON u_c.user_id = COALESCE(rr.customer_id, o.customer_id)
+      LEFT JOIN customers c ON c.customer_id = COALESCE(rr.customer_id, o.customer_id)
+    `;
     const queryConds = [];
     const queryParams = [];
 
     if (userId && !isNaN(userId) && userId > 0) {
       if (userRole) {
-        queryConds.push('(user_id = ? OR (user_id IS NULL AND (role = ? OR role = "ALL" OR role IS NULL)))');
+        queryConds.push('(n.user_id = ? OR (n.user_id IS NULL AND (n.role = ? OR n.role = "ALL" OR n.role IS NULL)))');
         queryParams.push(userId, userRole);
       } else {
-        queryConds.push('(user_id = ? OR (user_id IS NULL AND (role = "ALL" OR role IS NULL)))');
+        queryConds.push('(n.user_id = ? OR (n.user_id IS NULL AND (n.role = "ALL" OR n.role IS NULL)))');
         queryParams.push(userId);
       }
     } else if (userRole) {
-      queryConds.push('(role = ? OR role = "ALL" OR role IS NULL)');
+      queryConds.push('(n.role = ? OR n.role = "ALL" OR n.role IS NULL)');
       queryParams.push(userRole);
     }
 
     if (queryConds.length > 0) {
       tableQuery += ' WHERE ' + queryConds.join(' AND ');
     }
-    tableQuery += ' ORDER BY created_at DESC LIMIT 30';
+    tableQuery += ' ORDER BY n.created_at DESC LIMIT 30';
 
     try {
       const [dbRows] = await pool.query(tableQuery, queryParams);
       for (const row of dbRows) {
         const notifId = String(row.id || row.notification_id || `db-${Math.random()}`);
         seenIds.add(notifId);
-        if (row.order_id && String(row.type || '').toUpperCase() === 'ORDER_REQUEST') {
+        const typeUpper = (row.type || 'SYSTEM').toUpperCase();
+        if (row.order_id && typeUpper === 'ORDER_REQUEST') {
           seenIds.add(`order-${row.order_id}`);
         }
         const isRead = row.is_read === 1 || String(row.status || '').toUpperCase() === 'READ';
+        let badgeLabel = 'Alert';
+        let actionHint = 'Tap to review alert →';
+        if (typeUpper === 'LOW_STOCK') {
+          badgeLabel = 'Low Stock';
+          actionHint = 'Tap to manage stock →';
+        } else if (typeUpper === 'REVIEW') {
+          badgeLabel = row.review_rating ? `${row.review_rating}★ Review` : 'Review';
+          actionHint = 'Tap to view customer review →';
+        } else if (typeUpper === 'FORECAST') {
+          badgeLabel = 'ML Forecast';
+          actionHint = 'Tap to open demand forecast →';
+        } else if (typeUpper === 'PAYOUT' || typeUpper === 'PAYMENT') {
+          badgeLabel = 'Payout';
+          actionHint = 'Tap to view payout history →';
+        }
         notifications.push({
           id: notifId,
           notification_id: row.id || row.notification_id,
           order_id: row.order_id,
+          order_code: row.order_code || '',
+          order_number: row.order_code || '',
+          review_id: row.review_id || null,
+          flower_id: row.flower_id || null,
+          flower_name: row.flower_name || '',
+          customer_name: row.customer_name || '',
+          rating: row.review_rating ? Number(row.review_rating) : 0,
+          review_comment: row.review_comment || '',
+          review_date: row.review_date ? new Date(row.review_date).toISOString() : (row.created_at ? new Date(row.created_at).toISOString() : ''),
           user_id: row.user_id,
           role: row.role || userRole || 'ALL',
           title: row.title || 'Estate Alert',
           message: row.message || '',
           subtitle: row.message || '',
-          type: (row.type || 'SYSTEM').toUpperCase(),
-          badge: (row.type || 'SYSTEM').toUpperCase() === 'LOW_STOCK' ? 'Low Stock' : 'Alert',
-          action_hint: 'Tap to review alert →',
+          type: typeUpper,
+          badge: badgeLabel,
+          action_hint: actionHint,
           is_read: isRead ? 1 : 0,
           status: isRead ? 'READ' : 'UNREAD',
           created_at: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString()
@@ -2055,25 +2110,63 @@ app.get('/api/flowers', async (req, res) => {
     `;
     const [flowers] = await pool.query(query, queryParams);
     let declaredMap = new Map();
+    let offersMap = new Map();
     try {
-      const [sfRows] = await pool.query('SELECT flower_id, supplier_user_id FROM supplier_flowers');
+      const [sfRows] = await pool.query(`
+        SELECT
+          sf.flower_id,
+          COALESCE(sf.supplier_id, sf.supplier_user_id) AS supplier_id,
+          COALESCE(NULLIF(TRIM(s.supplier_name), ''), u.name, 'Petalio Partner Farm') AS supplier_name,
+          COALESCE(NULLIF(TRIM(s.city), ''), 'Sri Lanka') AS supplier_city,
+          sf.supply_price,
+          sf.supply_capacity
+        FROM supplier_flowers sf
+        LEFT JOIN suppliers s ON s.supplier_id = COALESCE(sf.supplier_id, sf.supplier_user_id)
+        LEFT JOIN users u ON u.user_id = COALESCE(sf.supplier_id, sf.supplier_user_id)
+        ORDER BY sf.supplier_flower_id ASC
+      `);
       for (const r of sfRows) {
         const fid = Number(r.flower_id);
-        const sid = Number(r.supplier_user_id);
+        const sid = Number(r.supplier_id);
         if (!declaredMap.has(fid)) declaredMap.set(fid, new Set());
-        if (sid > 0) declaredMap.get(fid).add(sid);
+        if (!offersMap.has(fid)) offersMap.set(fid, new Map());
+        if (sid > 0) {
+          declaredMap.get(fid).add(sid);
+          offersMap.get(fid).set(sid, {
+            supplier_id: sid,
+            supplier_name: r.supplier_name || 'Petalio Partner Farm',
+            supplier_city: r.supplier_city || 'Sri Lanka',
+            supply_price: Number(r.supply_price) || 0,
+            supply_capacity: Math.max(0, parseInt(r.supply_capacity, 10) || 0)
+          });
+        }
       }
     } catch (_) { }
 
     const flowersFormatted = flowers.map(f => {
+      const fid = Number(f.flower_id);
       const st = Math.max(0, parseInt(f.stock !== undefined ? f.stock : f.stock_quantity, 10) || 0);
-      const supSet = new Set(declaredMap.get(Number(f.flower_id)) || []);
-      if (f.supplier_id) supSet.add(Number(f.supplier_id));
+      const supSet = new Set(declaredMap.get(fid) || []);
+      const offerBySup = new Map(offersMap.get(fid) || []);
+      if (f.supplier_id) {
+        const ownSid = Number(f.supplier_id);
+        supSet.add(ownSid);
+        if (!offerBySup.has(ownSid)) {
+          offerBySup.set(ownSid, {
+            supplier_id: ownSid,
+            supplier_name: f.supplier_name || 'Petalio Partner Farm',
+            supplier_city: f.supplier_city || 'Sri Lanka',
+            supply_price: Number(f.unit_price) || 0,
+            supply_capacity: st
+          });
+        }
+      }
       return {
         ...f,
         id: f.flower_id,
         flower_id: f.flower_id,
         supplier_ids: Array.from(supSet),
+        supplier_offers: Array.from(offerBySup.values()),
         price: Number(f.unit_price) || 0,
         unit_price: Number(f.unit_price) || 0,
         stock_quantity: st,
@@ -2515,17 +2608,24 @@ app.post('/api/orders', async (req, res) => {
     return res.status(400).json({ success: false, message: 'Order must include at least one flower item' });
   }
 
-  // Consolidate & validate item quantities up-front
-  const qtyByFlowerId = new Map();
+  // Consolidate & validate item quantities up-front (scoped by flower_id + optional supplier_id)
+  const qtyByItemKey = new Map();
   for (const item of items) {
     const fId = parseInt(item && (item.flower_id || item.id), 10);
     const qty = parseInt(item && (item.quantity || item.qty), 10);
+    const sId = parseInt(item && (item.supplier_id || item.supplierId), 10) || 0;
     if (isNaN(fId) || fId <= 0 || isNaN(qty) || qty <= 0) {
       return res.status(400).json({ success: false, message: 'Each item must have a valid flower_id and quantity >= 1' });
     }
-    qtyByFlowerId.set(fId, (qtyByFlowerId.get(fId) || 0) + qty);
+    const key = `${fId}_${sId}`;
+    const prev = qtyByItemKey.get(key);
+    if (prev) {
+      prev.qty += qty;
+    } else {
+      qtyByItemKey.set(key, { flower_id: fId, supplier_id: sId, qty });
+    }
   }
-  if (qtyByFlowerId.size === 0) {
+  if (qtyByItemKey.size === 0) {
     return res.status(400).json({ success: false, message: 'Order must include at least one valid flower item' });
   }
 
@@ -2562,7 +2662,10 @@ app.post('/api/orders', async (req, res) => {
     const verifiedItems = [];
     let subtotal = 0;
     let resolvedOrderSupplierId = null;
-    for (const [fId, qty] of qtyByFlowerId.entries()) {
+    for (const entry of qtyByItemKey.values()) {
+      const fId = entry.flower_id;
+      const qty = entry.qty;
+      const reqSupId = entry.supplier_id;
       const [flRows] = await conn.query(
         'SELECT flower_id, name, unit_price, stock_quantity, stock, supplier_id FROM flowers WHERE flower_id = ? LIMIT 1 FOR UPDATE',
         [fId]
@@ -2572,23 +2675,39 @@ app.post('/api/orders', async (req, res) => {
         return res.status(404).json({ success: false, message: `Flower #${fId} was not found` });
       }
       const fl = flRows[0];
+      let itemSupplierId = reqSupId > 0 ? reqSupId : (fl.supplier_id && Number(fl.supplier_id) > 0 ? Number(fl.supplier_id) : 0);
+      if (!itemSupplierId) {
+        const [sfOwner] = await conn.query(
+          'SELECT COALESCE(supplier_user_id, supplier_id) AS sid FROM supplier_flowers WHERE flower_id = ? ORDER BY supplier_flower_id ASC LIMIT 1',
+          [fId]
+        );
+        itemSupplierId = (sfOwner.length > 0 && sfOwner[0].sid) ? Number(sfOwner[0].sid) : 3;
+      }
       if (!resolvedOrderSupplierId) {
-        if (fl.supplier_id && Number(fl.supplier_id) > 0) {
-          resolvedOrderSupplierId = Number(fl.supplier_id);
-        } else {
-          const [sfOwner] = await conn.query(
-            'SELECT COALESCE(supplier_user_id, supplier_id) AS sid FROM supplier_flowers WHERE flower_id = ? ORDER BY supplier_flower_id ASC LIMIT 1',
-            [fId]
-          );
-          resolvedOrderSupplierId = (sfOwner.length > 0 && sfOwner[0].sid) ? Number(sfOwner[0].sid) : 3;
+        resolvedOrderSupplierId = itemSupplierId;
+      }
+
+      // Check supplier-specific offer in supplier_flowers if available
+      let itemPrice = parseFloat(fl.unit_price) || 0;
+      let available = 0;
+      const [sfRows] = await conn.query(
+        'SELECT supplier_flower_id, supply_price, supply_capacity FROM supplier_flowers WHERE flower_id = ? AND (supplier_id = ? OR supplier_user_id = ?) LIMIT 1 FOR UPDATE',
+        [fId, itemSupplierId, itemSupplierId]
+      );
+      if (sfRows.length > 0 && reqSupId > 0) {
+        if (parseFloat(sfRows[0].supply_price) > 0) {
+          itemPrice = parseFloat(sfRows[0].supply_price);
         }
+        available = Math.max(0, parseInt(sfRows[0].supply_capacity, 10) || 0);
+      } else {
+        let rawStock = (fl.stock !== undefined && fl.stock !== null) ? fl.stock : fl.stock_quantity;
+        if (rawStock === null || rawStock === undefined) {
+          const [invRows] = await conn.query('SELECT MAX(stock_quantity) AS stock_quantity FROM inventory WHERE flower_id = ?', [fId]);
+          rawStock = invRows.length > 0 ? invRows[0].stock_quantity : 0;
+        }
+        available = Math.max(0, parseInt(rawStock, 10) || 0);
       }
-      let rawStock = (fl.stock !== undefined && fl.stock !== null) ? fl.stock : fl.stock_quantity;
-      if (rawStock === null || rawStock === undefined) {
-        const [invRows] = await conn.query('SELECT MAX(stock_quantity) AS stock_quantity FROM inventory WHERE flower_id = ?', [fId]);
-        rawStock = invRows.length > 0 ? invRows[0].stock_quantity : 0;
-      }
-      const available = Math.max(0, parseInt(rawStock, 10) || 0);
+
       if (qty > available) {
         await conn.rollback();
         return res.status(409).json({
@@ -2596,109 +2715,148 @@ app.post('/api/orders', async (req, res) => {
           message: `Requested quantity for ${fl.name} (${qty}) exceeds available stock (${available}).`
         });
       }
-      const itemPrice = parseFloat(fl.unit_price) || 0;
       subtotal += (itemPrice * qty);
-      verifiedItems.push({ flower_id: fId, qty, itemPrice });
+      verifiedItems.push({ flower_id: fId, supplier_id: itemSupplierId, qty, itemPrice });
     }
 
-    const orderCode = (order_code && String(order_code).trim()) || `PB-${Math.floor(1000 + Math.random() * 9000)}`;
+    const baseOrderCode = (order_code && String(order_code).trim()) || `PB-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    // 1. Create order scoped to owning supplier
-    const [orderRes] = await conn.query(
-      `INSERT INTO orders (order_code, customer_id, supplier_id, delivery_address, delivery_city, payment_status, status, fulfilment_status)
-       VALUES (?, ?, ?, ?, ?, 'PAID', 'PENDING', 'Pending')`,
-      [orderCode, custId, resolvedOrderSupplierId || 3, address, city]
-    );
-    const orderId = orderRes.insertId;
-
-    // 2. Insert verified order items & decrement flowers + inventory atomically
+    // Group verified items by supplier_id so each supplier gets an independent order + status lifecycle
+    const supplierGroups = new Map();
     for (const vi of verifiedItems) {
-      await conn.query(
-        'INSERT INTO order_items (order_id, flower_id, quantity, price) VALUES (?, ?, ?, ?)',
-        [orderId, vi.flower_id, vi.qty, vi.itemPrice]
-      );
-      await conn.query(
-        'UPDATE inventory SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - ?) WHERE flower_id = ?',
-        [vi.qty, vi.flower_id]
-      );
-      await conn.query(
-        'UPDATE flowers SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - ?) WHERE flower_id = ?',
-        [vi.qty, vi.flower_id]
-      );
-      try {
-        await conn.query(
-          'UPDATE flowers SET stock = GREATEST(0, COALESCE(stock, 0) - ?) WHERE flower_id = ?',
-          [vi.qty, vi.flower_id]
-        );
-      } catch (_) { }
+      const sid = vi.supplier_id || resolvedOrderSupplierId || 3;
+      if (!supplierGroups.has(sid)) {
+        supplierGroups.set(sid, { supplier_id: sid, items: [], subtotal: 0 });
+      }
+      const grp = supplierGroups.get(sid);
+      grp.items.push(vi);
+      grp.subtotal += (vi.itemPrice * vi.qty);
     }
 
-    const deliveryFee = 200.00;
-    const finalTotal = subtotal + deliveryFee;
-
-    // 3. Create invoice
-    const invoiceNum = `INV-${orderId}-${Date.now().toString().slice(-4)}`;
-    const [invRes] = await conn.query(
-      `INSERT INTO invoices (invoice_number, order_id, customer_name, total_amount, status)
-       VALUES (?, ?, ?, ?, 'PAID')`,
-      [invoiceNum, orderId, customerName, finalTotal]
-    );
-
-    // 4. Record payment with payment_reference
-    try {
-      await conn.query(
-        `INSERT INTO payments (invoice_id, amount_paid, payment_method, payment_reference, status)
-         VALUES (?, ?, ?, ?, 'SUCCESS')`,
-        [invRes.insertId, finalTotal, payMethod, payRef]
-      );
-    } catch (_) {
-      await conn.query(
-        `INSERT INTO payments (invoice_id, amount_paid, payment_method, status)
-         VALUES (?, ?, ?, 'SUCCESS')`,
-        [invRes.insertId, finalTotal, payMethod]
-      );
-    }
-
-    // 5. Schedule Delivery with selected delivery date
-    let targetDeliveryDateSql = 'DATE_ADD(CURDATE(), INTERVAL 1 DAY)';
+    // Parse target delivery date once
     let targetDeliveryDateParam = null;
     let deliveryDateStr = 'Tomorrow';
     if (delivery_date && typeof delivery_date === 'string' && delivery_date.trim()) {
       const rawD = delivery_date.replace(/delivery\s*/i, '').trim();
       if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(rawD)) {
         const [d, m, y] = rawD.split('/');
-        targetDeliveryDateSql = '?';
         targetDeliveryDateParam = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
         deliveryDateStr = rawD;
       } else if (/^\d{4}-\d{2}-\d{2}$/.test(rawD)) {
-        targetDeliveryDateSql = '?';
         targetDeliveryDateParam = rawD;
         deliveryDateStr = rawD;
       }
     }
 
-    const deliveryCode = `DEL-${orderId}-${Math.floor(100 + Math.random() * 900)}`;
-    const delQuery = targetDeliveryDateParam
-      ? `INSERT INTO deliveries (delivery_code, order_id, business_officer_id, vehicle_number, driver_name, driver_phone, destination_address, delivery_date, status)
-         VALUES (?, ?, 2, 'WP CAD-4521', 'Sunil Shantha', '+94 77 123 4567', ?, ?, 'SCHEDULED')`
-      : `INSERT INTO deliveries (delivery_code, order_id, business_officer_id, vehicle_number, driver_name, driver_phone, destination_address, delivery_date, status)
-         VALUES (?, ?, 2, 'WP CAD-4521', 'Sunil Shantha', '+94 77 123 4567', ?, DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'SCHEDULED')`;
-    const delParams = targetDeliveryDateParam
-      ? [deliveryCode, orderId, address, targetDeliveryDateParam]
-      : [deliveryCode, orderId, address];
-    await conn.query(delQuery, delParams);
+    const deliveryFee = 200.00;
+    const isMultiSupplier = supplierGroups.size > 1;
+    const createdOrders = [];
+    let groupIdx = 0;
+
+    for (const grp of supplierGroups.values()) {
+      groupIdx += 1;
+      const subOrderCode = isMultiSupplier ? `${baseOrderCode}-${groupIdx}` : baseOrderCode;
+
+      // 1. Create independent order scoped to this supplier
+      const [orderRes] = await conn.query(
+        `INSERT INTO orders (order_code, customer_id, supplier_id, delivery_address, delivery_city, payment_status, status, fulfilment_status)
+         VALUES (?, ?, ?, ?, ?, 'PAID', 'PENDING', 'Pending')`,
+        [subOrderCode, custId, grp.supplier_id, address, city]
+      );
+      const subOrderId = orderRes.insertId;
+
+      // 2. Insert this supplier's order items & decrement flowers + inventory + supplier_flowers atomically
+      for (const vi of grp.items) {
+        await conn.query(
+          'INSERT INTO order_items (order_id, flower_id, supplier_id, quantity, price) VALUES (?, ?, ?, ?, ?)',
+          [subOrderId, vi.flower_id, grp.supplier_id, vi.qty, vi.itemPrice]
+        );
+        await conn.query(
+          'UPDATE inventory SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - ?) WHERE flower_id = ?',
+          [vi.qty, vi.flower_id]
+        );
+        await conn.query(
+          'UPDATE flowers SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - ?) WHERE flower_id = ?',
+          [vi.qty, vi.flower_id]
+        );
+        try {
+          await conn.query(
+            'UPDATE flowers SET stock = GREATEST(0, COALESCE(stock, 0) - ?) WHERE flower_id = ?',
+            [vi.qty, vi.flower_id]
+          );
+        } catch (_) { }
+        try {
+          await conn.query(
+            'UPDATE supplier_flowers SET supply_capacity = GREATEST(0, COALESCE(supply_capacity, 0) - ?), updated_at = CURRENT_TIMESTAMP WHERE flower_id = ? AND (supplier_id = ? OR supplier_user_id = ?)',
+            [vi.qty, vi.flower_id, grp.supplier_id, grp.supplier_id]
+          );
+        } catch (_) { }
+      }
+
+      // Apply single delivery fee on the first sub-order so customer pays Rs. 200 once
+      const subTotalWithFee = grp.subtotal + (groupIdx === 1 ? deliveryFee : 0);
+
+      // 3. Create invoice for this sub-order
+      const invoiceNum = `INV-${subOrderId}-${Date.now().toString().slice(-4)}`;
+      const [invRes] = await conn.query(
+        `INSERT INTO invoices (invoice_number, order_id, customer_name, total_amount, status)
+         VALUES (?, ?, ?, ?, 'PAID')`,
+        [invoiceNum, subOrderId, customerName, subTotalWithFee]
+      );
+
+      // 4. Record payment
+      try {
+        await conn.query(
+          `INSERT INTO payments (invoice_id, amount_paid, payment_method, payment_reference, status)
+           VALUES (?, ?, ?, ?, 'SUCCESS')`,
+          [invRes.insertId, subTotalWithFee, payMethod, payRef]
+        );
+      } catch (_) {
+        await conn.query(
+          `INSERT INTO payments (invoice_id, amount_paid, payment_method, status)
+           VALUES (?, ?, ?, 'SUCCESS')`,
+          [invRes.insertId, subTotalWithFee, payMethod]
+        );
+      }
+
+      // 5. Schedule independent delivery for this sub-order
+      const subDeliveryCode = `DEL-${subOrderId}-${Math.floor(100 + Math.random() * 900)}`;
+      const delQuery = targetDeliveryDateParam
+        ? `INSERT INTO deliveries (delivery_code, order_id, business_officer_id, vehicle_number, driver_name, driver_phone, destination_address, delivery_date, status)
+           VALUES (?, ?, 2, 'WP CAD-4521', 'Sunil Shantha', '+94 77 123 4567', ?, ?, 'SCHEDULED')`
+        : `INSERT INTO deliveries (delivery_code, order_id, business_officer_id, vehicle_number, driver_name, driver_phone, destination_address, delivery_date, status)
+           VALUES (?, ?, 2, 'WP CAD-4521', 'Sunil Shantha', '+94 77 123 4567', ?, DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'SCHEDULED')`;
+      const delParams = targetDeliveryDateParam
+        ? [subDeliveryCode, subOrderId, address, targetDeliveryDateParam]
+        : [subDeliveryCode, subOrderId, address];
+      await conn.query(delQuery, delParams);
+
+      createdOrders.push({
+        order_id: subOrderId,
+        order_code: subOrderCode,
+        supplier_id: grp.supplier_id,
+        total_amount: subTotalWithFee,
+        delivery_code: subDeliveryCode
+      });
+    }
+
+    const finalTotal = subtotal + deliveryFee;
+    const primaryOrder = createdOrders[0];
 
     await conn.commit();
     return res.status(201).json({
       success: true,
-      message: 'Order created successfully!',
-      order_id: orderId,
-      order_code: orderCode,
+      message: isMultiSupplier
+        ? `Order split into ${createdOrders.length} separate supplier orders!`
+        : 'Order created successfully!',
+      order_id: primaryOrder.order_id,
+      order_code: primaryOrder.order_code,
       total_amount: finalTotal,
       delivery_address: address,
       status: 'PENDING',
+      split_orders: createdOrders,
       tracking: {
-        delivery_code: deliveryCode,
+        delivery_code: primaryOrder.delivery_code,
         delivery_date: deliveryDateStr,
         driver_name: 'Sunil Shantha',
         driver_phone: '+94 77 123 4567',
@@ -2979,15 +3137,24 @@ app.get(['/api/suppliers/orders', '/api/supplier/orders'], async (req, res) => {
     const rawSup = req.query.supplier_id || req.query.user_id || req.query.supplierId;
     let whereSql = "WHERE UPPER(COALESCE(o.status,'')) != 'PENDING'";
     let queryParams = [];
+    let scopedSupplierId = null;
     if (rawSup !== undefined && String(rawSup).trim() !== '') {
       const sid = await resolveSupplierIdFlexible(rawSup);
       if (!sid || sid <= 0) {
         return res.json({ success: true, count: 0, orders: [], requests: [] });
       }
+      scopedSupplierId = sid;
       const ordFilter = buildSupplierOrderPredicate('o', sid);
       whereSql = `WHERE UPPER(COALESCE(o.status,'')) != 'PENDING' AND ${ordFilter.clause}`;
-      queryParams = ordFilter.params;
+      queryParams = [sid, ...ordFilter.params];
     }
+
+    const oiJoinSql = scopedSupplierId
+      ? 'LEFT JOIN order_items oi ON o.order_id = oi.order_id AND COALESCE(oi.supplier_id, o.supplier_id, 3) = ?'
+      : 'LEFT JOIN order_items oi ON o.order_id = oi.order_id';
+    const amountSql = scopedSupplierId
+      ? 'COALESCE(SUM(oi.quantity * oi.price), 0) AS total_amount'
+      : 'COALESCE(MAX(inv.total_amount), SUM(oi.quantity * oi.price), 0) AS total_amount';
 
     const query = `
       SELECT 
@@ -3026,7 +3193,7 @@ app.get(['/api/suppliers/orders', '/api/supplier/orders'], async (req, res) => {
         END AS fulfilment_status,
         COALESCE(d.delivery_date, o.order_date) AS created_at,
         COALESCE(SUM(oi.quantity), 0) AS total_quantity,
-        COALESCE(MAX(inv.total_amount), SUM(oi.quantity * oi.price), 0) AS total_amount,
+        ${amountSql},
         COALESCE(GROUP_CONCAT(CONCAT(oi.quantity, 'x ', f.name) ORDER BY oi.order_item_id ASC SEPARATOR ', '), '') AS flower_summary
       FROM orders o
       LEFT JOIN users u ON o.customer_id = u.user_id
@@ -3041,7 +3208,7 @@ app.get(['/api/suppliers/orders', '/api/supplier/orders'], async (req, res) => {
         FROM deliveries
         GROUP BY order_id
       ) d ON o.order_id = d.order_id
-      LEFT JOIN order_items oi ON o.order_id = oi.order_id
+      ${oiJoinSql}
       LEFT JOIN flowers f ON oi.flower_id = f.flower_id
       ${whereSql}
       GROUP BY o.order_id
@@ -3268,7 +3435,8 @@ app.get([
          COALESCE(sf.supply_capacity, 0) AS supply_capacity,
          sf.updated_at,
          COALESCE(f.category, 'Highland Stems') AS category,
-         COALESCE(f.unit_price, sf.supply_price, 0) AS unit_price
+         COALESCE(NULLIF(sf.supply_price, 0), f.unit_price, 0) AS unit_price,
+         COALESCE(NULLIF(sf.supply_price, 0), f.unit_price, 0) AS supply_price
        FROM supplier_flowers sf
        LEFT JOIN flowers f ON sf.flower_id = f.flower_id
        WHERE sf.supplier_user_id = ? OR sf.supplier_id = ?
@@ -3342,10 +3510,17 @@ app.post([
     );
 
     if (existing.length > 0) {
-      await pool.query(
-        'UPDATE supplier_flowers SET supply_capacity = COALESCE(supply_capacity, 0) + ?, flower_name = ?, updated_at = CURRENT_TIMESTAMP WHERE supplier_flower_id = ?',
-        [parsedCapacity, resolvedName, existing[0].id]
-      );
+      if (!isNaN(parsedPrice) && parsedPrice > 0) {
+        await pool.query(
+          'UPDATE supplier_flowers SET supply_capacity = COALESCE(supply_capacity, 0) + ?, supply_price = ?, flower_name = ?, updated_at = CURRENT_TIMESTAMP WHERE supplier_flower_id = ?',
+          [parsedCapacity, parsedPrice, resolvedName, existing[0].id]
+        );
+      } else {
+        await pool.query(
+          'UPDATE supplier_flowers SET supply_capacity = COALESCE(supply_capacity, 0) + ?, flower_name = ?, updated_at = CURRENT_TIMESTAMP WHERE supplier_flower_id = ?',
+          [parsedCapacity, resolvedName, existing[0].id]
+        );
+      }
     } else {
       await pool.query(
         'INSERT INTO supplier_flowers (supplier_id, supplier_user_id, flower_id, flower_name, supply_price, supply_capacity) VALUES (?, ?, ?, ?, ?, ?)',
@@ -3380,23 +3555,35 @@ app.post([
   }
 });
 
-// Update declared variety capacity (set exact capacity)
+// Update declared variety capacity & optional supply_price
 app.put(['/api/suppliers/declared-flowers/:id', '/api/suppliers/:userId/declared-flowers/:id'], async (req, res) => {
   const declId = parseInt(req.params.id, 10);
-  const { supply_capacity, capacity } = req.body;
+  const { supply_capacity, capacity, supply_price, unit_price } = req.body;
   const newCap = parseInt(supply_capacity !== undefined ? supply_capacity : capacity, 10);
+  const rawPrice = supply_price !== undefined ? supply_price : unit_price;
+  const newPrice = rawPrice !== undefined && rawPrice !== null && String(rawPrice).trim() !== '' ? parseFloat(rawPrice) : null;
   if (isNaN(declId) || declId <= 0 || isNaN(newCap) || newCap <= 0) {
     return res.status(400).json({ success: false, message: 'Valid declaration ID and positive capacity are required' });
+  }
+  if (newPrice !== null && (isNaN(newPrice) || newPrice <= 0)) {
+    return res.status(400).json({ success: false, message: 'Supply price must be a positive number' });
   }
   try {
     const userId = req.params.userId ? await resolveSupplierIdFlexible(req.params.userId) : null;
     const whereClause = userId ? 'WHERE supplier_flower_id = ? AND (supplier_user_id = ? OR supplier_id = ?)' : 'WHERE supplier_flower_id = ?';
-    const params = userId ? [newCap, declId, userId, userId] : [newCap, declId];
-    const [result] = await pool.query(`UPDATE supplier_flowers SET supply_capacity = ?, updated_at = CURRENT_TIMESTAMP ${whereClause}`, params);
+    let sql, params;
+    if (newPrice !== null) {
+      sql = `UPDATE supplier_flowers SET supply_capacity = ?, supply_price = ?, updated_at = CURRENT_TIMESTAMP ${whereClause}`;
+      params = userId ? [newCap, newPrice, declId, userId, userId] : [newCap, newPrice, declId];
+    } else {
+      sql = `UPDATE supplier_flowers SET supply_capacity = ?, updated_at = CURRENT_TIMESTAMP ${whereClause}`;
+      params = userId ? [newCap, declId, userId, userId] : [newCap, declId];
+    }
+    const [result] = await pool.query(sql, params);
     if (result.affectedRows === 0) {
       return res.status(404).json({ success: false, message: 'Declared flower variety not found' });
     }
-    return res.json({ success: true, message: 'Supply capacity updated to ' + newCap + ' stems / cycle' });
+    return res.json({ success: true, message: 'Supply updated successfully' });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -4281,11 +4468,46 @@ app.post('/api/reviews', async (req, res) => {
       return res.status(400).json({ success: false, message: 'No flower item found for this order' });
     }
 
-    await pool.query(
+    const [revIns] = await pool.query(
       'INSERT INTO rating_reviews (order_id, customer_id, flower_id, rating, comment) VALUES (?, ?, ?, ?, ?)',
       [resolvedOrderId, custId, resolvedFlowerId, ratingVal, cleanComment]
     );
-    return res.json({ success: true, message: 'Review recorded successfully', order_id: resolvedOrderId, flower_id: resolvedFlowerId });
+    const insertedReviewId = revIns ? revIns.insertId : null;
+
+    // Notify the relevant supplier about the new customer rating & review (with review_id, flower_id & order_code metadata)
+    try {
+      const [metaRows] = await pool.query(`
+        SELECT
+          o.order_code,
+          COALESCE(oi.supplier_id, o.supplier_id, f.supplier_id) AS supplier_id,
+          COALESCE(f.name, 'Flower') AS flower_name,
+          COALESCE(NULLIF(TRIM(c.customer_name), ''), u.name, 'A customer') AS customer_name
+        FROM orders o
+        LEFT JOIN order_items oi ON oi.order_id = o.order_id AND oi.flower_id = ?
+        LEFT JOIN flowers f ON f.flower_id = ?
+        LEFT JOIN users u ON u.user_id = o.customer_id
+        LEFT JOIN customers c ON c.customer_id = o.customer_id
+        WHERE o.order_id = ?
+        LIMIT 1
+      `, [resolvedFlowerId, resolvedFlowerId, resolvedOrderId]);
+      if (metaRows.length > 0 && metaRows[0].supplier_id) {
+        const supId = Number(metaRows[0].supplier_id);
+        const ordCode = metaRows[0].order_code || `PB-${resolvedOrderId}`;
+        const fName = metaRows[0].flower_name || 'Flower';
+        const cName = metaRows[0].customer_name || 'A customer';
+        const commentPart = cleanComment ? ` — "${cleanComment}"` : '';
+        const notifMsg = `${cName} rated ${fName} (${ordCode}) ${ratingVal}/5 ★${commentPart}`;
+        const [nIns] = await pool.query(
+          "INSERT INTO notifications (order_id, review_id, flower_id, order_code, user_id, role, title, message, type, status, is_read) VALUES (?, ?, ?, ?, ?, 'SUPPLIER', 'New Customer Review', ?, 'REVIEW', 'UNREAD', 0)",
+          [resolvedOrderId, insertedReviewId, resolvedFlowerId, ordCode, supId, notifMsg]
+        );
+        if (nIns && nIns.insertId) {
+          await pool.query('UPDATE notifications SET id = ? WHERE notification_id = ?', [nIns.insertId, nIns.insertId]).catch(() => { });
+        }
+      }
+    } catch (_) { }
+
+    return res.json({ success: true, message: 'Review recorded successfully', review_id: insertedReviewId, order_id: resolvedOrderId, flower_id: resolvedFlowerId });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -4332,12 +4554,13 @@ app.get('/api/orders', async (req, res) => {
         oi.quantity,
         oi.price,
         f.name AS flower_name,
-        COALESCE(f.supplier_id, 3) AS supplier_id,
+        COALESCE(oi.supplier_id, o.supplier_id, f.supplier_id, 3) AS supplier_id,
         COALESCE(NULLIF(TRIM(s.supplier_name), ''), su.name, 'Partner Farm') AS supplier_name
       FROM order_items oi
+      JOIN orders o ON oi.order_id = o.order_id
       JOIN flowers f ON oi.flower_id = f.flower_id
-      LEFT JOIN suppliers s ON f.supplier_id = s.supplier_id
-      LEFT JOIN users su ON f.supplier_id = su.user_id
+      LEFT JOIN suppliers s ON COALESCE(oi.supplier_id, o.supplier_id, f.supplier_id, 3) = s.supplier_id
+      LEFT JOIN users su ON COALESCE(oi.supplier_id, o.supplier_id, f.supplier_id, 3) = su.user_id
       ORDER BY oi.order_item_id ASC
     `);
 
@@ -5451,13 +5674,22 @@ app.post('/api/forecasts/predict', async (req, res) => {
           f.unit_price,
           f.supplier_id,
           COALESCE(f.stock_quantity, inv.stock_quantity, f.stock, 0) AS current_stock,
-          COALESCE(s.supplier_name, u.name, 'Partner Farm') AS supplier_name
+          COALESCE(NULLIF(sf_sup.all_suppliers, ''), s.supplier_name, u.name, 'Partner Farm') AS supplier_name
         FROM flowers f
         LEFT JOIN (
           SELECT flower_id, MAX(stock_quantity) AS stock_quantity
           FROM inventory
           GROUP BY flower_id
         ) inv ON inv.flower_id = f.flower_id
+        LEFT JOIN (
+          SELECT
+            sf.flower_id,
+            GROUP_CONCAT(DISTINCT COALESCE(NULLIF(TRIM(s2.supplier_name), ''), u2.name) ORDER BY sf.supplier_flower_id ASC SEPARATOR ', ') AS all_suppliers
+          FROM supplier_flowers sf
+          LEFT JOIN suppliers s2 ON s2.supplier_id = COALESCE(sf.supplier_id, sf.supplier_user_id)
+          LEFT JOIN users u2 ON u2.user_id = COALESCE(sf.supplier_id, sf.supplier_user_id)
+          GROUP BY sf.flower_id
+        ) sf_sup ON sf_sup.flower_id = f.flower_id
         LEFT JOIN suppliers s ON s.supplier_id = f.supplier_id
         LEFT JOIN users u ON u.user_id = f.supplier_id
         ORDER BY f.flower_id ASC
@@ -5544,7 +5776,7 @@ app.get('/api/forecasts', async (req, res) => {
         f.category,
         f.color,
         COALESCE(f.stock_quantity, inv.stock_quantity, f.stock, 0) AS current_stock,
-        COALESCE(s.supplier_name, u.name, 'Partner Farm') AS supplier_name
+        COALESCE(NULLIF(sf_sup.all_suppliers, ''), s.supplier_name, u.name, 'Partner Farm') AS supplier_name
       FROM demand_forecasts df
       JOIN flowers f ON f.flower_id = df.flower_id
       LEFT JOIN (
@@ -5552,6 +5784,15 @@ app.get('/api/forecasts', async (req, res) => {
         FROM inventory
         GROUP BY flower_id
       ) inv ON inv.flower_id = f.flower_id
+      LEFT JOIN (
+        SELECT
+          sf.flower_id,
+          GROUP_CONCAT(DISTINCT COALESCE(NULLIF(TRIM(s2.supplier_name), ''), u2.name) ORDER BY sf.supplier_flower_id ASC SEPARATOR ', ') AS all_suppliers
+        FROM supplier_flowers sf
+        LEFT JOIN suppliers s2 ON s2.supplier_id = COALESCE(sf.supplier_id, sf.supplier_user_id)
+        LEFT JOIN users u2 ON u2.user_id = COALESCE(sf.supplier_id, sf.supplier_user_id)
+        GROUP BY sf.flower_id
+      ) sf_sup ON sf_sup.flower_id = f.flower_id
       LEFT JOIN suppliers s ON s.supplier_id = f.supplier_id
       LEFT JOIN users u ON u.user_id = f.supplier_id
       ORDER BY df.forecast_date DESC, df.forecast_id DESC
@@ -5604,33 +5845,55 @@ app.post('/api/forecasts/save', async (req, res) => {
       );
       savedCount++;
 
-      // Notify owning supplier with expected business & recommended stock
+      // Notify ALL suppliers who supply this flower (from supplier_flowers + owning supplier)
       const recStock = Number(item.recommended_stock || Math.ceil(predQty * 1.15));
       const deficit = Number(item.deficit || 0);
-      const supId = parseInt(item.supplier_id, 10);
-      if ((rowsToSave.length === 1 || deficit > 0) && !isNaN(supId) && supId > 0 && !notifiedSuppliers.has(`${supId}-${fId}`)) {
-        notifiedSuppliers.add(`${supId}-${fId}`);
-        const msg = `ML Forecast (${season} | ${fDate}): Your ${item.name || 'Flower'} expected business is ${predQty} stems. Recommended stock: ${recStock} stems (${deficit > 0 ? `${deficit} more stems needed` : 'current stock sufficient'}).`;
+      if (rowsToSave.length === 1 || deficit > 0) {
+        const targetSupplierIds = new Set();
+        const rawSupId = parseInt(item.supplier_id, 10);
+        if (!isNaN(rawSupId) && rawSupId > 0) targetSupplierIds.add(rawSupId);
         try {
-          const [nIns] = await pool.query(
-            "INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, 'SUPPLIER', 'ML Demand Alert', ?, 'FORECAST', 'UNREAD', 0)",
-            [supId, msg]
+          const [sfSups] = await pool.query(
+            'SELECT DISTINCT COALESCE(supplier_id, supplier_user_id) AS sid FROM supplier_flowers WHERE flower_id = ?',
+            [fId]
           );
-          if (nIns && nIns.insertId) {
-            await pool.query('UPDATE notifications SET id = ? WHERE notification_id = ?', [nIns.insertId, nIns.insertId]).catch(() => { });
+          for (const r of sfSups) {
+            const s = parseInt(r.sid, 10);
+            if (!isNaN(s) && s > 0) targetSupplierIds.add(s);
           }
-        } catch (_) {
+          const [flSup] = await pool.query('SELECT supplier_id FROM flowers WHERE flower_id = ? LIMIT 1', [fId]);
+          if (flSup.length > 0 && flSup[0].supplier_id) {
+            const s = parseInt(flSup[0].supplier_id, 10);
+            if (!isNaN(s) && s > 0) targetSupplierIds.add(s);
+          }
+        } catch (_) { }
+
+        const msg = `ML Forecast (${season} | ${fDate}): Your ${item.name || 'Flower'} expected business is ${predQty} stems. Recommended stock: ${recStock} stems (${deficit > 0 ? `${deficit} more stems needed` : 'current stock sufficient'}).`;
+        for (const supId of targetSupplierIds) {
+          if (notifiedSuppliers.has(`${supId}-${fId}`)) continue;
+          notifiedSuppliers.add(`${supId}-${fId}`);
           try {
-            await pool.query("INSERT INTO notifications (user_id, message, status) VALUES (?, ?, 'UNREAD')", [supId, msg]);
-          } catch (__) { }
+            const [nIns] = await pool.query(
+              "INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, 'SUPPLIER', 'ML Demand Alert', ?, 'FORECAST', 'UNREAD', 0)",
+              [supId, msg]
+            );
+            if (nIns && nIns.insertId) {
+              await pool.query('UPDATE notifications SET id = ? WHERE notification_id = ?', [nIns.insertId, nIns.insertId]).catch(() => { });
+            }
+          } catch (_) {
+            try {
+              await pool.query("INSERT INTO notifications (user_id, message, status) VALUES (?, ?, 'UNREAD')", [supId, msg]);
+            } catch (__) { }
+          }
         }
       }
     }
 
     return res.status(201).json({
       success: true,
-      message: `Saved ${savedCount} ML forecast(s) to database and notified suppliers.`,
-      saved_count: savedCount
+      message: `Saved ${savedCount} ML forecast(s) to database and notified ${notifiedSuppliers.size} supplier(s).`,
+      saved_count: savedCount,
+      notified_count: notifiedSuppliers.size
     });
   } catch (error) {
     console.error('Save Forecast Error:', error);
