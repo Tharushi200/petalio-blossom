@@ -253,11 +253,9 @@ public class SupplierHomeFragment extends Fragment {
                             if (tvTotalPayouts != null) {
                                 tvTotalPayouts.setText(data.getTotalPayoutsFormatted());
                             }
-                            if (tvEstateAlertsCount != null) {
-                                int alertsCount = data.getAlertsCount();
-                                tvEstateAlertsCount.setText(String.valueOf(alertsCount));
-                                tvEstateAlertsCount.setVisibility(View.VISIBLE);
-                            }
+                            int initialUnread = SupplierNotificationsActivity.countUnreadNotifications(
+                                    requireContext(), currentUserId, data.getRecentAlerts());
+                            updateUnreadAlertBadges(initialUnread);
 
                             renderRecentAlertsPreview(data.getRecentAlerts(), data.getLatestNotification());
                             fetchLiveEstateAlerts();
@@ -307,8 +305,9 @@ public class SupplierHomeFragment extends Fragment {
         }
         if (resolvedId <= 0) return;
 
+        final int targetUserId = resolvedId;
         ApiClient.getApiService(requireContext())
-                .getNotificationsForUser(resolvedId)
+                .getNotificationsForUser(targetUserId)
                 .enqueue(new Callback<SupplierNotificationsResponse>() {
                     @Override
                     public void onResponse(@NonNull Call<SupplierNotificationsResponse> call,
@@ -316,13 +315,12 @@ public class SupplierHomeFragment extends Fragment {
                         if (!isAdded() || getContext() == null) return;
                         if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
                             List<SupplierNotificationDto> items = response.body().getNotifications();
-                            int count = (items != null) ? items.size() : 0;
-                            if (tvEstateAlertsCount != null) {
-                                tvEstateAlertsCount.setText(String.valueOf(count));
-                                tvEstateAlertsCount.setVisibility(View.VISIBLE);
-                            }
-                            if (count > 0) {
-                                renderRecentAlertsPreview(items, count + " active estate alert(s) in queue.");
+                            int totalCount = (items != null) ? items.size() : 0;
+                            int unreadCount = SupplierNotificationsActivity.countUnreadNotifications(
+                                    requireContext(), targetUserId, items);
+                            updateUnreadAlertBadges(unreadCount);
+                            if (totalCount > 0) {
+                                renderRecentAlertsPreview(items, totalCount + " estate alert(s) in queue.");
                             } else {
                                 renderRecentAlertsPreview(null, "No active estate alerts");
                             }
@@ -334,6 +332,18 @@ public class SupplierHomeFragment extends Fragment {
                         // Keep current count
                     }
                 });
+    }
+
+    private void updateUnreadAlertBadges(int unreadCount) {
+        if (!isAdded()) return;
+        if (tvEstateAlertsCount != null) {
+            if (unreadCount > 0) {
+                tvEstateAlertsCount.setText(unreadCount + " New");
+                tvEstateAlertsCount.setVisibility(View.VISIBLE);
+            } else {
+                tvEstateAlertsCount.setVisibility(View.GONE);
+            }
+        }
     }
 
     private void renderRecentAlertsPreview(List<SupplierNotificationDto> recentAlerts, String fallbackSummary) {

@@ -86,12 +86,20 @@ public class SupplierNotificationDto {
     @SerializedName("is_read_only")
     private boolean isReadOnly;
 
+    @SerializedName("is_read")
+    private int isRead;
+
+    @SerializedName("notification_id")
+    private Integer notificationId;
+
     public String getId() { return id != null ? id : ""; }
     public String getType() { return type != null ? type : ""; }
     public String getBadge() { return badge != null ? badge : ""; }
     public String getSection() { return section != null ? section : ""; }
     public boolean isDispatched() { return isDispatched; }
     public boolean isReadOnly() { return isReadOnly; }
+    public int getIsRead() { return isRead; }
+    public Integer getNotificationId() { return notificationId; }
 
     public static boolean isDispatchedOrTerminalStatus(String rawStatus) {
         if (rawStatus == null) return false;

@@ -5,6 +5,7 @@ import retrofit2.http.Body;
 import retrofit2.http.DELETE;
 import retrofit2.http.GET;
 import retrofit2.http.Headers;
+import retrofit2.http.PATCH;
 import retrofit2.http.POST;
 import retrofit2.http.PUT;
 import retrofit2.http.Path;
@@ -184,6 +185,12 @@ public interface ApiService {
 
     @GET("notifications")
     Call<SupplierNotificationsResponse> getNotificationsForUser(@Query("user_id") int userId);
+
+    @PATCH("notifications/{id}/read")
+    Call<CommonResponse> markNotificationRead(@Path("id") int notificationId);
+
+    @PATCH("notifications/user/{userId}/read-all")
+    Call<CommonResponse> markAllNotificationsRead(@Path("userId") int userId);
 
     @POST("supplier/harvest-fulfilment")
     Call<CommonResponse> submitHarvestFulfilment(@Body HarvestFulfilmentRequest request);

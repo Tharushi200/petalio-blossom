@@ -20,6 +20,7 @@ import androidx.fragment.app.Fragment;
 import com.petalio.blossom.network.ApiClient;
 import com.petalio.blossom.network.SupplierDashboardResponse;
 import com.petalio.blossom.network.SupplierNotificationDto;
+import com.petalio.blossom.network.SupplierNotificationsResponse;
 
 import java.util.List;
 import java.util.Locale;
@@ -65,6 +66,7 @@ public class SupplierHomeFragment extends Fragment {
         super.onResume();
         loadLocalProfileData();
         fetchSupplierDashboard();
+        fetchLiveEstateAlerts();
     }
 
     private void initViews(View v) {
@@ -93,7 +95,14 @@ public class SupplierHomeFragment extends Fragment {
 
     private void loadLocalProfileData() {
         if (getContext() == null) return;
-        currentUserId = PetalioUserPrefs.getSupplierId(requireContext());
+        int resolvedId = SessionManager.getInstance().getUserId(requireContext());
+        if (resolvedId <= 0) {
+            resolvedId = PetalioUserPrefs.getUserId(requireContext());
+        }
+        if (resolvedId <= 0) {
+            resolvedId = PetalioUserPrefs.getSupplierId(requireContext());
+        }
+        currentUserId = resolvedId;
         if (currentUserId <= 0 || !"SUPPLIER".equalsIgnoreCase(PetalioUserPrefs.getUserRole(requireContext()))) {
             return;
         }
@@ -192,7 +201,14 @@ public class SupplierHomeFragment extends Fragment {
 
     private void fetchSupplierDashboard() {
         if (getContext() == null) return;
-        currentUserId = PetalioUserPrefs.getSupplierId(requireContext());
+        int resolvedId = SessionManager.getInstance().getUserId(requireContext());
+        if (resolvedId <= 0) {
+            resolvedId = PetalioUserPrefs.getUserId(requireContext());
+        }
+        if (resolvedId <= 0) {
+            resolvedId = PetalioUserPrefs.getSupplierId(requireContext());
+        }
+        currentUserId = resolvedId;
         if (currentUserId <= 0 || !"SUPPLIER".equalsIgnoreCase(PetalioUserPrefs.getUserRole(requireContext()))) {
             return;
         }
@@ -237,13 +253,12 @@ public class SupplierHomeFragment extends Fragment {
                             if (tvTotalPayouts != null) {
                                 tvTotalPayouts.setText(data.getTotalPayoutsFormatted());
                             }
-                            if (tvEstateAlertsCount != null) {
-                                int alertsCount = data.getAlertsCount();
-                                tvEstateAlertsCount.setText(String.valueOf(alertsCount));
-                                tvEstateAlertsCount.setVisibility(View.VISIBLE);
-                            }
+                            int initialUnread = SupplierNotificationsActivity.countUnreadNotifications(
+                                    requireContext(), currentUserId, data.getRecentAlerts());
+                            updateUnreadAlertBadges(initialUnread);
 
                             renderRecentAlertsPreview(data.getRecentAlerts(), data.getLatestNotification());
+                            fetchLiveEstateAlerts();
 
                             // Keep PetalioUserPrefs synced with live supplier record
                             PetalioUserPrefs.saveSupplierInfo(
@@ -279,6 +294,58 @@ public class SupplierHomeFragment extends Fragment {
                 });
     }
 
+    private void fetchLiveEstateAlerts() {
+        if (getContext() == null) return;
+        int resolvedId = SessionManager.getInstance().getUserId(requireContext());
+        if (resolvedId <= 0) {
+            resolvedId = PetalioUserPrefs.getUserId(requireContext());
+        }
+        if (resolvedId <= 0) {
+            resolvedId = PetalioUserPrefs.getSupplierId(requireContext());
+        }
+        if (resolvedId <= 0) return;
+
+        final int targetUserId = resolvedId;
+        ApiClient.getApiService(requireContext())
+                .getNotificationsForUser(targetUserId)
+                .enqueue(new Callback<SupplierNotificationsResponse>() {
+                    @Override
+                    public void onResponse(@NonNull Call<SupplierNotificationsResponse> call,
+                                           @NonNull Response<SupplierNotificationsResponse> response) {
+                        if (!isAdded() || getContext() == null) return;
+                        if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
+                            List<SupplierNotificationDto> items = response.body().getNotifications();
+                            int totalCount = (items != null) ? items.size() : 0;
+                            int unreadCount = SupplierNotificationsActivity.countUnreadNotifications(
+                                    requireContext(), targetUserId, items);
+                            updateUnreadAlertBadges(unreadCount);
+                            if (totalCount > 0) {
+                                renderRecentAlertsPreview(items, totalCount + " estate alert(s) in queue.");
+                            } else {
+                                renderRecentAlertsPreview(null, "No active estate alerts");
+                            }
+                        }
+                    }
+
+                    @Override
+                    public void onFailure(@NonNull Call<SupplierNotificationsResponse> call, @NonNull Throwable t) {
+                        // Keep current count
+                    }
+                });
+    }
+
+    private void updateUnreadAlertBadges(int unreadCount) {
+        if (!isAdded()) return;
+        if (tvEstateAlertsCount != null) {
+            if (unreadCount > 0) {
+                tvEstateAlertsCount.setText(unreadCount + " New");
+                tvEstateAlertsCount.setVisibility(View.VISIBLE);
+            } else {
+                tvEstateAlertsCount.setVisibility(View.GONE);
+            }
+        }
+    }
+
     private void renderRecentAlertsPreview(List<SupplierNotificationDto> recentAlerts, String fallbackSummary) {
         if (!isAdded() || getContext() == null) return;
 
@@ -291,7 +358,7 @@ public class SupplierHomeFragment extends Fragment {
                 tvNotificationSummary.setVisibility(View.VISIBLE);
                 tvNotificationSummary.setText(!TextUtils.isEmpty(fallbackSummary)
                         ? fallbackSummary
-                        : "All floral operations up to date.");
+                        : "No active estate alerts");
             }
             return;
         }
@@ -339,12 +406,17 @@ public class SupplierHomeFragment extends Fragment {
                 dotColorRes = R.color.gold_loyalty;
                 badgeBgRes = R.drawable.bg_badge_pending_amber;
                 badgeTextRes = R.color.gold_loyalty;
-                pillLabel = !alert.getBadge().isEmpty() ? alert.getBadge() : "Low Stock";
+                pillLabel = !alert.getBadge().isEmpty() ? alert.getBadge() : "Alert";
+            } else if ("WELCOME".equals(type) || "APPROVAL".equals(type) || "APPROVED".equals(type)) {
+                dotColorRes = R.color.badge_in_stock_text;
+                badgeBgRes = R.drawable.bg_badge_in_stock;
+                badgeTextRes = R.color.badge_in_stock_text;
+                pillLabel = !alert.getBadge().isEmpty() ? alert.getBadge() : "Welcome";
             } else {
                 dotColorRes = R.color.primary_brand;
                 badgeBgRes = R.drawable.bg_badge_status;
                 badgeTextRes = R.color.badge_dispatched_text;
-                pillLabel = !alert.getBadge().isEmpty() ? alert.getBadge() : "Pending";
+                pillLabel = !alert.getBadge().isEmpty() ? alert.getBadge() : "Alert";
             }
 
             LinearLayout row = new LinearLayout(requireContext());

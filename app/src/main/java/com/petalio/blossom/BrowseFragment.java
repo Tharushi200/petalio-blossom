@@ -874,6 +874,14 @@ public class BrowseFragment extends Fragment {
         if (badgeNotificationCount != null) {
             badgeNotificationCount.setVisibility(View.GONE);
         }
+        ApiClient.getApiService(requireContext())
+                .markAllNotificationsRead(customerId)
+                .enqueue(new Callback<com.petalio.blossom.network.CommonResponse>() {
+                    @Override
+                    public void onResponse(Call<com.petalio.blossom.network.CommonResponse> call, Response<com.petalio.blossom.network.CommonResponse> response) {}
+                    @Override
+                    public void onFailure(Call<com.petalio.blossom.network.CommonResponse> call, Throwable t) {}
+                });
     }
 
     public void fetchCustomerNotificationsBadge() {
@@ -895,7 +903,7 @@ public class BrowseFragment extends Fragment {
                             int count = countUnseenOrderNotifications(customerId, orders);
                             if (badgeNotificationCount != null) {
                                 if (count > 0) {
-                                    badgeNotificationCount.setText(String.valueOf(count));
+                                    badgeNotificationCount.setText(count > 99 ? "99+" : String.valueOf(count));
                                     badgeNotificationCount.setVisibility(View.VISIBLE);
                                 } else {
                                     badgeNotificationCount.setVisibility(View.GONE);

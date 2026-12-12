@@ -1,6 +1,8 @@
 package com.petalio.blossom;
 
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -13,11 +15,15 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.petalio.blossom.network.ApiClient;
+import com.petalio.blossom.network.CommonResponse;
 import com.petalio.blossom.network.SupplierNotificationDto;
 import com.petalio.blossom.network.SupplierNotificationsResponse;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import retrofit2.Call;
 import retrofit2.Callback;
@@ -112,6 +118,63 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
         btnBack.setOnClickListener(v -> supportFinishAfterTransition());
     }
 
+    private static final String PREFS_SUPPLIER_NOTIFS = "PetalioSupplierNotifPrefs";
+
+    private static String buildNotificationToken(SupplierNotificationDto item) {
+        if (item == null) return "";
+        return item.getId() + ":" + item.getType() + ":" + item.getStatus();
+    }
+
+    private static boolean isDynamicFeedItem(SupplierNotificationDto item) {
+        if (item == null) return false;
+        String id = item.getId();
+        return id.startsWith("order-")
+                || id.startsWith("dispatched-")
+                || id.startsWith("stock-")
+                || id.startsWith("payment-");
+    }
+
+    public static int countUnreadNotifications(Context context, int userId, List<SupplierNotificationDto> items) {
+        if (context == null || userId <= 0 || items == null || items.isEmpty()) return 0;
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_SUPPLIER_NOTIFS, Context.MODE_PRIVATE);
+        Set<String> seen = prefs.getStringSet("seen_tokens_" + userId, Collections.emptySet());
+        int unread = 0;
+        for (SupplierNotificationDto item : items) {
+            if (item == null) continue;
+            if (!isDynamicFeedItem(item) && item.getIsRead() == 1) {
+                continue;
+            }
+            if (!seen.contains(buildNotificationToken(item))) {
+                unread++;
+            }
+        }
+        return unread;
+    }
+
+    public static void markNotificationsSeen(Context context, int userId, List<SupplierNotificationDto> items) {
+        if (context == null || userId <= 0 || items == null) return;
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_SUPPLIER_NOTIFS, Context.MODE_PRIVATE);
+        Set<String> existing = new HashSet<>(prefs.getStringSet("seen_tokens_" + userId, Collections.emptySet()));
+        for (SupplierNotificationDto item : items) {
+            if (item != null) {
+                existing.add(buildNotificationToken(item));
+            }
+        }
+        prefs.edit().putStringSet("seen_tokens_" + userId, existing).apply();
+    }
+
+    private void markAllReadOnBackend(int userId) {
+        if (userId <= 0) return;
+        ApiClient.getApiService(getApplicationContext())
+                .markAllNotificationsRead(userId)
+                .enqueue(new Callback<CommonResponse>() {
+                    @Override
+                    public void onResponse(@NonNull Call<CommonResponse> call, @NonNull Response<CommonResponse> response) {}
+                    @Override
+                    public void onFailure(@NonNull Call<CommonResponse> call, @NonNull Throwable t) {}
+                });
+    }
+
     private void fetchLiveNotifications() {
         int loggedInUserId = SessionManager.getInstance().getUserId(this);
         if (loggedInUserId <= 0) {
@@ -171,6 +234,8 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
                                 }
                                 reviewsAndAlertsList.addAll(reviewItems);
                                 reviewsAndAlertsList.addAll(otherAlertItems);
+                                markNotificationsSeen(SupplierNotificationsActivity.this, currentSupplierId, items);
+                                markAllReadOnBackend(currentSupplierId);
                             }
                             renderSections();
                         } else {
