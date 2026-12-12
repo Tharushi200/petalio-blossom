@@ -1673,13 +1673,14 @@ const getSupplierNotificationsFeed = async (rawSupplierId) => {
   const ordFilter = buildSupplierOrderPredicate('o', sid);
   const flFilter = buildSupplierFlowerPredicate('f', sid);
 
-  // 1. New Order Requests: real PENDING orders belonging to this supplier
-  const [pendingOrders] = await pool.query(`
+  // 1. Active / Pending Requests: orders assigned to THIS supplier NOT yet Dispatched, Delivered, or Cancelled
+  const [activePendingOrders] = await pool.query(`
     SELECT
       o.order_id,
       CASE WHEN o.order_code LIKE '#%' THEN o.order_code ELSE CONCAT('#', COALESCE(o.order_code, CONCAT('PB-', o.order_id))) END AS order_number,
       o.order_date,
       o.status,
+      COALESCE(NULLIF(o.fulfilment_status, ''), 'Pending') AS fulfilment_status,
       COALESCE(NULLIF(TRIM(c.customer_name), ''), NULLIF(TRIM(u.name), ''), NULLIF(TRIM(inv.customer_name), ''), 'Customer') AS customer_name,
       COALESCE(
         NULLIF(TRIM(
@@ -1710,27 +1711,33 @@ const getSupplierNotificationsFeed = async (rawSupplierId) => {
       GROUP BY order_id
     ) d ON o.order_id = d.order_id
     LEFT JOIN order_items oi ON o.order_id = oi.order_id
+      AND (oi.supplier_id = ? OR (oi.supplier_id IS NULL AND (o.supplier_id = ? OR o.supplier_id IS NULL)))
     LEFT JOIN flowers f ON oi.flower_id = f.flower_id
-    WHERE UPPER(COALESCE(o.status, '')) = 'CONFIRMED'
-      AND UPPER(COALESCE(NULLIF(o.fulfilment_status, ''), 'PENDING')) = 'PENDING'
+    WHERE UPPER(COALESCE(o.status, '')) NOT IN ('PENDING', 'SHIPPED', 'DISPATCHED', 'DELIVERED', 'COMPLETED', 'CANCELLED', 'REJECTED')
+      AND UPPER(COALESCE(NULLIF(o.fulfilment_status, ''), 'PENDING')) NOT IN ('SHIPPED', 'DISPATCHED', 'DELIVERED', 'COMPLETED', 'CANCELLED', 'REJECTED')
       AND ${ordFilter.clause}
     GROUP BY o.order_id
     ORDER BY o.order_id DESC
-  `, ordFilter.params);
+  `, [sid, sid, ...ordFilter.params]);
 
-  for (const po of pendingOrders) {
+  for (const po of activePendingOrders) {
     const qty = Number(po.total_quantity || 0);
     const amt = parseFloat(po.total_amount || 0);
     const amtFormatted = 'Rs. ' + Math.round(amt).toLocaleString('en-US');
     const summaryText = po.items_summary || (qty > 0 ? `${qty} stems` : 'Order items');
     const addrPart = po.delivery_address ? ` • ${po.delivery_address}` : '';
+    const fulStatus = po.fulfilment_status || 'Pending';
+    const isPending = fulStatus.toUpperCase() === 'PENDING';
     notifications.push({
       id: `order-${po.order_id}`,
       type: 'ORDER_REQUEST',
-      badge: 'New',
-      title: `New request ${po.order_number}`,
+      section: 'NEW_REQUESTS',
+      is_dispatched: false,
+      is_read_only: false,
+      badge: isPending ? 'New' : fulStatus,
+      title: isPending ? `New request ${po.order_number}` : `Active order ${po.order_number}`,
       subtitle: `${summaryText} • ${amtFormatted}${addrPart}`,
-      action_hint: 'Tap to review & accept request →',
+      action_hint: isPending ? 'Tap to review & accept request →' : `Status: ${fulStatus} • Tap to harvest & dispatch →`,
       order_id: po.order_id,
       order_number: po.order_number,
       items_summary: summaryText,
@@ -1740,8 +1747,96 @@ const getSupplierNotificationsFeed = async (rawSupplierId) => {
       customer_name: po.customer_name,
       delivery_address: po.delivery_address,
       delivery_date: po.delivery_date,
-      status: po.status || 'PENDING',
+      status: fulStatus,
       created_at: po.order_date
+    });
+  }
+
+  // 1b. Dispatched / Completed History: orders assigned to THIS supplier that are already Dispatched or Delivered
+  const [dispatchedOrders] = await pool.query(`
+    SELECT
+      o.order_id,
+      CASE WHEN o.order_code LIKE '#%' THEN o.order_code ELSE CONCAT('#', COALESCE(o.order_code, CONCAT('PB-', o.order_id))) END AS order_number,
+      o.order_date,
+      o.status,
+      CASE
+        WHEN UPPER(COALESCE(o.status, '')) IN ('DELIVERED', 'COMPLETED')
+          OR UPPER(COALESCE(o.fulfilment_status, '')) IN ('DELIVERED', 'COMPLETED') THEN 'Delivered'
+        ELSE 'Dispatched'
+      END AS fulfilment_status,
+      COALESCE(NULLIF(TRIM(c.customer_name), ''), NULLIF(TRIM(u.name), ''), NULLIF(TRIM(inv.customer_name), ''), 'Customer') AS customer_name,
+      COALESCE(
+        NULLIF(TRIM(
+          CASE
+            WHEN NULLIF(TRIM(o.delivery_address), '') IS NOT NULL AND NULLIF(TRIM(o.delivery_city), '') IS NOT NULL
+              AND LOWER(o.delivery_address) NOT LIKE CONCAT('%', LOWER(TRIM(o.delivery_city)), '%')
+            THEN CONCAT(TRIM(o.delivery_address), ', ', TRIM(o.delivery_city))
+            ELSE COALESCE(NULLIF(TRIM(o.delivery_address), ''), NULLIF(TRIM(d.destination_address), ''), NULLIF(TRIM(c.address), ''), NULLIF(TRIM(o.delivery_city), ''), NULLIF(TRIM(c.city), ''), '')
+          END
+        ), ''),
+        ''
+      ) AS delivery_address,
+      COALESCE(d.delivery_date, o.order_date) AS delivery_date,
+      COALESCE(SUM(oi.quantity), 0) AS total_quantity,
+      COALESCE(MAX(inv.total_amount), SUM(oi.quantity * oi.price), 0) AS total_amount,
+      COALESCE(GROUP_CONCAT(CONCAT(oi.quantity, 'x ', f.name) ORDER BY oi.order_item_id ASC SEPARATOR ', '), '') AS items_summary
+    FROM orders o
+    LEFT JOIN users u ON o.customer_id = u.user_id
+    LEFT JOIN customers c ON o.customer_id = c.customer_id
+    LEFT JOIN (
+      SELECT order_id, MAX(total_amount) AS total_amount, MAX(customer_name) AS customer_name
+      FROM invoices
+      GROUP BY order_id
+    ) inv ON o.order_id = inv.order_id
+    LEFT JOIN (
+      SELECT order_id, MAX(destination_address) AS destination_address, MAX(delivery_date) AS delivery_date
+      FROM deliveries
+      GROUP BY order_id
+    ) d ON o.order_id = d.order_id
+    LEFT JOIN order_items oi ON o.order_id = oi.order_id
+      AND (oi.supplier_id = ? OR (oi.supplier_id IS NULL AND (o.supplier_id = ? OR o.supplier_id IS NULL)))
+    LEFT JOIN flowers f ON oi.flower_id = f.flower_id
+    WHERE (
+        UPPER(COALESCE(o.status, '')) IN ('SHIPPED', 'DISPATCHED', 'DELIVERED', 'COMPLETED')
+        OR UPPER(COALESCE(o.fulfilment_status, '')) IN ('DISPATCHED', 'SHIPPED', 'DELIVERED', 'COMPLETED')
+      )
+      AND ${ordFilter.clause}
+    GROUP BY o.order_id
+    ORDER BY o.order_id DESC
+    LIMIT 30
+  `, [sid, sid, ...ordFilter.params]);
+
+  for (const dord of dispatchedOrders) {
+    const qty = Number(dord.total_quantity || 0);
+    const amt = parseFloat(dord.total_amount || 0);
+    const amtFormatted = 'Rs. ' + Math.round(amt).toLocaleString('en-US');
+    const summaryText = dord.items_summary || (qty > 0 ? `${qty} stems` : 'Order items');
+    const addrPart = dord.delivery_address ? ` • ${dord.delivery_address}` : '';
+    const isDelivered = String(dord.fulfilment_status || '').toUpperCase() === 'DELIVERED';
+    const badgeLabel = isDelivered ? 'Delivered' : 'Dispatched';
+    notifications.push({
+      id: `dispatched-${dord.order_id}`,
+      type: 'ORDER_DISPATCHED',
+      section: 'RECENT_ACTIVITY',
+      is_dispatched: true,
+      is_read_only: true,
+      badge: badgeLabel,
+      title: `Order ${dord.order_number} · ${badgeLabel}`,
+      subtitle: `${summaryText} • ${amtFormatted}${addrPart}`,
+      action_hint: isDelivered
+        ? 'Completed • Tap to view order summary (Read-only) →'
+        : 'Dispatched • Tap to view dispatch summary (Read-only) →',
+      order_id: dord.order_id,
+      order_number: dord.order_number,
+      items_summary: summaryText,
+      total_quantity: qty,
+      total_amount: amt,
+      amount_formatted: amtFormatted,
+      customer_name: dord.customer_name,
+      delivery_address: dord.delivery_address,
+      delivery_date: dord.delivery_date,
+      status: badgeLabel,
+      created_at: dord.order_date
     });
   }
 
@@ -1751,7 +1846,8 @@ const getSupplierNotificationsFeed = async (rawSupplierId) => {
       f.flower_id,
       f.name AS flower_name,
       COALESCE(f.stock_quantity, i.stock_quantity, 0) AS stock_quantity,
-      COALESCE(i.reorder_level, 30) AS reorder_level
+      COALESCE(i.reorder_level, 30) AS reorder_level,
+      COALESCE(i.last_restocked, f.created_at, '2026-12-01 00:00:00') AS alert_date
     FROM flowers f
     LEFT JOIN inventory i ON f.flower_id = i.flower_id
     WHERE ${flFilter.clause}
@@ -1764,6 +1860,8 @@ const getSupplierNotificationsFeed = async (rawSupplierId) => {
     notifications.push({
       id: `stock-${ls.flower_id}`,
       type: 'LOW_STOCK',
+      section: 'RECENT_ACTIVITY',
+      is_dispatched: false,
       badge: 'Low Stock',
       title: `Low stock alert · ${ls.flower_name}`,
       subtitle: `Stock: ${ls.stock_quantity} left · Reorder level: ${ls.reorder_level} stems`,
@@ -1772,7 +1870,8 @@ const getSupplierNotificationsFeed = async (rawSupplierId) => {
       flower_name: ls.flower_name,
       stock_quantity: Number(ls.stock_quantity),
       reorder_level: Number(ls.reorder_level),
-      created_at: new Date().toISOString()
+      status: 'Low Stock',
+      created_at: ls.alert_date ? new Date(ls.alert_date).toISOString() : new Date('2026-12-01T00:00:00Z').toISOString()
     });
   }
 
@@ -1834,6 +1933,8 @@ const getSupplierNotificationsFeed = async (rawSupplierId) => {
     notifications.push({
       id: `payment-${p.ref_id}`,
       type: 'PAYMENT',
+      section: 'RECENT_ACTIVITY',
+      is_dispatched: false,
       badge: 'Paid',
       title: 'Payment received',
       subtitle: `Order ${p.order_number} · ${amtFormatted}`,
@@ -1843,6 +1944,7 @@ const getSupplierNotificationsFeed = async (rawSupplierId) => {
       amount_formatted: amtFormatted,
       payment_method: p.payment_method,
       payment_date: p.payment_date,
+      status: 'Paid',
       created_at: p.payment_date
     });
   }
@@ -1910,13 +2012,25 @@ app.get([
     const queryParams = [];
 
     if (userId && !isNaN(userId) && userId > 0) {
-      if (userRole) {
+      const hasDistinctSid = supplierId && supplierId > 0 && supplierId !== userId;
+      if (hasDistinctSid) {
+        if (userRole) {
+          queryConds.push('(n.user_id IN (?, ?) OR (n.user_id IS NULL AND (n.role = ? OR n.role = "ALL" OR n.role IS NULL)))');
+          queryParams.push(userId, supplierId, userRole);
+        } else {
+          queryConds.push('(n.user_id IN (?, ?) OR (n.user_id IS NULL AND (n.role = "ALL" OR n.role IS NULL)))');
+          queryParams.push(userId, supplierId);
+        }
+      } else if (userRole) {
         queryConds.push('(n.user_id = ? OR (n.user_id IS NULL AND (n.role = ? OR n.role = "ALL" OR n.role IS NULL)))');
         queryParams.push(userId, userRole);
       } else {
         queryConds.push('(n.user_id = ? OR (n.user_id IS NULL AND (n.role = "ALL" OR n.role IS NULL)))');
         queryParams.push(userId);
       }
+    } else if (supplierId && supplierId > 0) {
+      queryConds.push('(n.user_id = ? OR (n.user_id IS NULL AND (n.role = "SUPPLIER" OR n.role = "ALL" OR n.role IS NULL)))');
+      queryParams.push(supplierId);
     } else if (userRole) {
       queryConds.push('(n.role = ? OR n.role = "ALL" OR n.role IS NULL)');
       queryParams.push(userRole);
@@ -1925,17 +2039,20 @@ app.get([
     if (queryConds.length > 0) {
       tableQuery += ' WHERE ' + queryConds.join(' AND ');
     }
-    tableQuery += ' ORDER BY n.created_at DESC LIMIT 30';
+    tableQuery += ' ORDER BY n.created_at DESC, COALESCE(n.notification_id, n.id) DESC LIMIT 40';
 
     try {
       const [dbRows] = await pool.query(tableQuery, queryParams);
       for (const row of dbRows) {
+        const typeUpper = (row.type || 'SYSTEM').toUpperCase();
+        // Live supplier ORDER_REQUEST and ORDER_DISPATCHED items are generated authoritatively
+        // from orders scoped per supplier in getSupplierNotificationsFeed(sid) below so
+        // dispatched/completed/cancelled/misrouted DB rows never reappear in New Requests.
+        if ((userRole === 'SUPPLIER' || (supplierId && supplierId > 0)) && typeUpper === 'ORDER_REQUEST') {
+          continue;
+        }
         const notifId = String(row.id || row.notification_id || `db-${Math.random()}`);
         seenIds.add(notifId);
-        const typeUpper = (row.type || 'SYSTEM').toUpperCase();
-        if (row.order_id && typeUpper === 'ORDER_REQUEST') {
-          seenIds.add(`order-${row.order_id}`);
-        }
         const isRead = row.is_read === 1 || String(row.status || '').toUpperCase() === 'READ';
         let badgeLabel = 'Alert';
         let actionHint = 'Tap to review alert →';
@@ -1951,6 +2068,12 @@ app.get([
         } else if (typeUpper === 'PAYOUT' || typeUpper === 'PAYMENT') {
           badgeLabel = 'Payout';
           actionHint = 'Tap to view payout history →';
+        } else if (typeUpper === 'APPROVAL') {
+          badgeLabel = 'Approved';
+          actionHint = 'Account verified →';
+        } else if (typeUpper === 'PROCUREMENT') {
+          badgeLabel = 'Procurement';
+          actionHint = 'Tap to view orders →';
         }
         notifications.push({
           id: notifId,
@@ -1971,6 +2094,8 @@ app.get([
           message: row.message || '',
           subtitle: row.message || '',
           type: typeUpper,
+          section: 'RECENT_ACTIVITY',
+          is_dispatched: false,
           badge: badgeLabel,
           action_hint: actionHint,
           is_read: isRead ? 1 : 0,
@@ -1982,23 +2107,39 @@ app.get([
       console.warn('Notifications table query fallback:', err.message);
     }
 
-    // 2. If supplier or if no rows in notifications table, dynamically include live supplier feed or customer order updates
+    // 2. If supplier, dynamically include live supplier feed (active requests first, then dispatched history & alerts)
     if (userRole === 'SUPPLIER' || (supplierId && supplierId > 0)) {
-      const sid = supplierId || 3;
-      const supplierFeed = await getSupplierNotificationsFeed(sid);
-      for (const item of supplierFeed) {
-        if (!seenIds.has(item.id)) {
-          seenIds.add(item.id);
-          notifications.push({
-            ...item,
-            notification_id: item.order_id || item.flower_id || 1,
-            user_id: userId || sid,
-            role: 'SUPPLIER',
-            message: item.subtitle || item.title || '',
-            is_read: 0,
-            status: item.status || 'UNREAD'
-          });
+      const sid = supplierId;
+      if (sid && sid > 0) {
+        const supplierFeed = await getSupplierNotificationsFeed(sid);
+        const supItems = [];
+        for (const item of supplierFeed) {
+          if (!seenIds.has(item.id)) {
+            seenIds.add(item.id);
+            supItems.push({
+              ...item,
+              notification_id: item.order_id || item.flower_id || 1,
+              user_id: userId || sid,
+              role: 'SUPPLIER',
+              message: item.subtitle || item.title || '',
+              is_read: item.is_dispatched ? 1 : 0,
+              status: item.status || (item.is_dispatched ? 'Dispatched' : 'Pending')
+            });
+          }
         }
+        // Place live active NEW_REQUESTS at top, followed by ALL RECENT_ACTIVITY (reviews, forecasts, dispatched history, payouts) sorted newest first
+        const feedNewRequests = supItems.filter(x => x.section === 'NEW_REQUESTS');
+        const feedRecentActivity = supItems.filter(x => x.section !== 'NEW_REQUESTS');
+        const combinedRecent = [...notifications, ...feedRecentActivity];
+        combinedRecent.sort((a, b) => {
+          const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+          const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+          if (tb !== ta) return tb - ta;
+          if (a.type === 'REVIEW' && b.type !== 'REVIEW') return -1;
+          if (b.type === 'REVIEW' && a.type !== 'REVIEW') return 1;
+          return 0;
+        });
+        notifications.splice(0, notifications.length, ...feedNewRequests, ...combinedRecent);
       }
     } else if (notifications.length === 0 && userId && !isNaN(userId) && userId > 0) {
       // Customer order status updates
@@ -2039,10 +2180,17 @@ app.get([
       }
     }
 
+    const newRequestsList = notifications.filter(n => n.section === 'NEW_REQUESTS');
+    const recentActivityList = notifications.filter(n => n.section !== 'NEW_REQUESTS');
+
     return res.json({
       success: true,
       count: notifications.length,
-      notifications
+      new_requests_count: newRequestsList.length,
+      recent_activity_count: recentActivityList.length,
+      notifications,
+      new_requests: newRequestsList,
+      recent_activity: recentActivityList
     });
   } catch (error) {
     console.error('Unified Notifications Error:', error);
@@ -2253,7 +2401,7 @@ app.get('/api/flowers/:id', async (req, res) => {
       LEFT JOIN customers c ON rr.customer_id = c.customer_id
       WHERE rr.flower_id = ?
       ORDER BY rr.review_date DESC, rr.review_id DESC
-      LIMIT 10
+      LIMIT 30
     `, [req.params.id]);
 
     const flRow = rows[0];
@@ -3268,6 +3416,22 @@ app.put(['/api/orders/:orderId/status', '/api/supplier/orders/:orderId/status'],
       resolvedFulfilment = 'Cancelled';
     }
 
+    // Prevent already Dispatched / Delivered / Cancelled orders from reverting back to Pending/Preparing/Ready
+    if (['DELIVERED', 'CANCELLED'].includes(prevStatus) && resolvedStatus !== prevStatus) {
+      await conn.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Order #${orderId} is already ${existingRows[0].fulfilment_status || prevStatus} (read-only) and cannot be modified.`
+      });
+    }
+    if (prevStatus === 'SHIPPED' && !['SHIPPED', 'DELIVERED'].includes(resolvedStatus)) {
+      await conn.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Order #${orderId} has already been Dispatched and cannot revert to ${resolvedFulfilment}.`
+      });
+    }
+
     await conn.query(
       'UPDATE orders SET status = ?, fulfilment_status = ? WHERE order_id = ?',
       [resolvedStatus, resolvedFulfilment, orderId]
@@ -3307,6 +3471,16 @@ app.put(['/api/orders/:orderId/status', '/api/supplier/orders/:orderId/status'],
         await conn.query(`UPDATE deliveries SET status = 'DELIVERED' WHERE order_id = ?`, [orderId]);
         await conn.query(`UPDATE orders SET payment_status = 'PAID' WHERE order_id = ?`, [orderId]);
         await conn.query(`UPDATE invoices SET status = 'PAID' WHERE order_id = ?`, [orderId]);
+      } catch (_) { }
+    }
+
+    // Mark supplier ORDER_REQUEST notification rows as read once order moves past pending/active into dispatched/delivered/cancelled
+    if (['SHIPPED', 'DELIVERED', 'CANCELLED'].includes(resolvedStatus)) {
+      try {
+        await conn.query(
+          `UPDATE notifications SET is_read = 1, status = 'READ' WHERE order_id = ? AND UPPER(COALESCE(type, '')) = 'ORDER_REQUEST'`,
+          [orderId]
+        );
       } catch (_) { }
     }
 
@@ -4158,10 +4332,68 @@ const getSupplierDashboardData = async (rawSupplierId) => {
   let recentAlerts = [];
   try {
     const feed = await getSupplierNotificationsFeed(resolvedSupplierId);
-    alertsCount = feed.length;
-    recentAlerts = feed.slice(0, 2);
-    if (feed.length > 0) {
-      const top = feed[0];
+    const [dbAlertRows] = await pool.query(`
+      SELECT
+        n.id, n.notification_id, n.order_id, n.user_id, n.title, n.message, n.type, n.created_at,
+        COALESCE(n.review_id, rr.review_id) AS review_id,
+        COALESCE(n.flower_id, rr.flower_id) AS flower_id,
+        COALESCE(NULLIF(TRIM(n.order_code), ''), o.order_code, '') AS order_code,
+        COALESCE(f.name, '') AS flower_name,
+        COALESCE(NULLIF(TRIM(c.customer_name), ''), u_c.name, '') AS customer_name,
+        rr.rating AS review_rating,
+        rr.comment AS review_comment,
+        rr.review_date AS review_date
+      FROM notifications n
+      LEFT JOIN rating_reviews rr ON n.review_id = rr.review_id
+      LEFT JOIN flowers f ON f.flower_id = COALESCE(n.flower_id, rr.flower_id)
+      LEFT JOIN orders o ON o.order_id = COALESCE(n.order_id, rr.order_id)
+      LEFT JOIN users u_c ON u_c.user_id = COALESCE(rr.customer_id, o.customer_id)
+      LEFT JOIN customers c ON c.customer_id = COALESCE(rr.customer_id, o.customer_id)
+      WHERE n.user_id = ? AND UPPER(COALESCE(n.type, '')) != 'ORDER_REQUEST'
+      ORDER BY n.created_at DESC
+      LIMIT 15
+    `, [resolvedSupplierId]);
+
+    const dbMapped = dbAlertRows.map(row => {
+      const tUpper = String(row.type || 'SYSTEM').toUpperCase();
+      let badge = 'Alert';
+      if (tUpper === 'REVIEW') badge = row.review_rating ? `${row.review_rating}★ Review` : 'Review';
+      else if (tUpper === 'FORECAST') badge = 'ML Forecast';
+      else if (tUpper === 'LOW_STOCK') badge = 'Low Stock';
+      else if (tUpper === 'PAYOUT' || tUpper === 'PAYMENT') badge = 'Payout';
+      else if (tUpper === 'APPROVAL') badge = 'Approved';
+      return {
+        id: String(row.id || row.notification_id || `db-${Math.random()}`),
+        type: tUpper,
+        badge,
+        title: row.title || 'Estate Alert',
+        subtitle: row.message || '',
+        message: row.message || '',
+        order_id: row.order_id,
+        order_number: row.order_code || '',
+        order_code: row.order_code || '',
+        review_id: row.review_id || null,
+        flower_id: row.flower_id || null,
+        flower_name: row.flower_name || '',
+        customer_name: row.customer_name || '',
+        rating: row.review_rating ? Number(row.review_rating) : 0,
+        review_comment: row.review_comment || '',
+        review_date: row.review_date ? new Date(row.review_date).toISOString() : (row.created_at ? new Date(row.created_at).toISOString() : ''),
+        created_at: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString()
+      };
+    });
+
+    const newReqs = feed.filter(x => x.section === 'NEW_REQUESTS');
+    const restCombined = [...dbMapped, ...feed.filter(x => x.section !== 'NEW_REQUESTS')].sort((a, b) => {
+      const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+      return tb - ta;
+    });
+    const combinedFeed = [...newReqs, ...restCombined];
+    alertsCount = combinedFeed.length;
+    recentAlerts = combinedFeed.slice(0, 2);
+    if (combinedFeed.length > 0) {
+      const top = combinedFeed[0];
       latestNotification = `${top.title} · ${top.subtitle}`;
     }
   } catch (_) { }
@@ -4474,38 +4706,68 @@ app.post('/api/reviews', async (req, res) => {
     );
     const insertedReviewId = revIns ? revIns.insertId : null;
 
-    // Notify the relevant supplier about the new customer rating & review (with review_id, flower_id & order_code metadata)
+    // Notify all relevant supplier(s) about the new customer rating & review (with review_id, flower_id & order_code metadata)
     try {
       const [metaRows] = await pool.query(`
-        SELECT
+        SELECT DISTINCT
           o.order_code,
-          COALESCE(oi.supplier_id, o.supplier_id, f.supplier_id) AS supplier_id,
+          COALESCE(oi.supplier_id, o.supplier_id, f.supplier_id, sf.supplier_user_id, sf.supplier_id) AS raw_supplier_id,
           COALESCE(f.name, 'Flower') AS flower_name,
           COALESCE(NULLIF(TRIM(c.customer_name), ''), u.name, 'A customer') AS customer_name
         FROM orders o
-        LEFT JOIN order_items oi ON oi.order_id = o.order_id AND oi.flower_id = ?
-        LEFT JOIN flowers f ON f.flower_id = ?
-        LEFT JOIN users u ON u.user_id = o.customer_id
-        LEFT JOIN customers c ON c.customer_id = o.customer_id
+        LEFT JOIN order_items oi ON oi.order_id = o.order_id AND (oi.flower_id = ? OR ? <= 0)
+        LEFT JOIN flowers f ON f.flower_id = COALESCE(NULLIF(?, 0), oi.flower_id)
+        LEFT JOIN supplier_flowers sf ON sf.flower_id = f.flower_id
+        LEFT JOIN users u ON u.user_id = ?
+        LEFT JOIN customers c ON c.customer_id = ?
         WHERE o.order_id = ?
-        LIMIT 1
-      `, [resolvedFlowerId, resolvedFlowerId, resolvedOrderId]);
-      if (metaRows.length > 0 && metaRows[0].supplier_id) {
-        const supId = Number(metaRows[0].supplier_id);
-        const ordCode = metaRows[0].order_code || `PB-${resolvedOrderId}`;
-        const fName = metaRows[0].flower_name || 'Flower';
-        const cName = metaRows[0].customer_name || 'A customer';
+      `, [resolvedFlowerId, resolvedFlowerId, resolvedFlowerId, custId, custId, resolvedOrderId]);
+
+      const notifiedUserIds = new Set();
+      for (const row of metaRows) {
+        const rawSupId = Number(row.raw_supplier_id);
+        if (!rawSupId || rawSupId <= 0) continue;
+
+        // Resolve canonical user_id for this supplier (handles supplier_id vs user_id mapping cleanly)
+        let targetUserId = rawSupId;
+        try {
+          const [supUserRows] = await pool.query(
+            `SELECT u.user_id
+             FROM users u
+             LEFT JOIN suppliers s ON s.supplier_id = u.user_id
+             WHERE (u.user_id = ? OR s.supplier_id = ?) AND UPPER(COALESCE(u.role, '')) = 'SUPPLIER'
+             LIMIT 1`,
+            [rawSupId, rawSupId]
+          );
+          if (supUserRows.length > 0 && supUserRows[0].user_id) {
+            targetUserId = Number(supUserRows[0].user_id);
+          }
+        } catch (_) { }
+
+        if (notifiedUserIds.has(targetUserId)) continue;
+        notifiedUserIds.add(targetUserId);
+
+        const ordCode = row.order_code || `PB-${resolvedOrderId}`;
+        const fName = row.flower_name || 'Flower';
+        const cName = row.customer_name || 'A customer';
         const commentPart = cleanComment ? ` — "${cleanComment}"` : '';
         const notifMsg = `${cName} rated ${fName} (${ordCode}) ${ratingVal}/5 ★${commentPart}`;
-        const [nIns] = await pool.query(
-          "INSERT INTO notifications (order_id, review_id, flower_id, order_code, user_id, role, title, message, type, status, is_read) VALUES (?, ?, ?, ?, ?, 'SUPPLIER', 'New Customer Review', ?, 'REVIEW', 'UNREAD', 0)",
-          [resolvedOrderId, insertedReviewId, resolvedFlowerId, ordCode, supId, notifMsg]
-        );
-        if (nIns && nIns.insertId) {
-          await pool.query('UPDATE notifications SET id = ? WHERE notification_id = ?', [nIns.insertId, nIns.insertId]).catch(() => { });
+
+        try {
+          const [nIns] = await pool.query(
+            "INSERT INTO notifications (order_id, review_id, flower_id, order_code, user_id, role, title, message, type, status, is_read) VALUES (?, ?, ?, ?, ?, 'SUPPLIER', 'New Customer Review', ?, 'REVIEW', 'UNREAD', 0)",
+            [resolvedOrderId, insertedReviewId, resolvedFlowerId, ordCode, targetUserId, notifMsg]
+          );
+          if (nIns && nIns.insertId) {
+            await pool.query('UPDATE notifications SET id = ? WHERE notification_id = ?', [nIns.insertId, nIns.insertId]).catch(() => { });
+          }
+        } catch (insErr) {
+          console.error('Review notification insert error:', insErr.message);
         }
       }
-    } catch (_) { }
+    } catch (metaErr) {
+      console.error('Review notification supplier resolution error:', metaErr.message);
+    }
 
     return res.json({ success: true, message: 'Review recorded successfully', review_id: insertedReviewId, order_id: resolvedOrderId, flower_id: resolvedFlowerId });
   } catch (error) {
@@ -4779,15 +5041,16 @@ app.patch('/api/orders/:orderId/status', async (req, res) => {
           ? new Date(deliveryDateRaw).toISOString().split('T')[0]
           : 'as scheduled';
 
-        // Find distinct supplier_ids from order_items → flowers
+        // Find distinct supplier_ids from order_items / orders first, falling back to flower/declared supplier
         const [itemRows] = await pool.query(
-          `SELECT DISTINCT COALESCE(f.supplier_id, sf.supplier_id, sf.supplier_user_id) AS supplier_id,
+          `SELECT DISTINCT COALESCE(oi.supplier_id, o.supplier_id, f.supplier_id, sf.supplier_id, sf.supplier_user_id) AS supplier_id,
                   GROUP_CONCAT(CONCAT(oi.quantity, 'x ', f.name) ORDER BY oi.order_item_id SEPARATOR ', ') AS items_summary
            FROM order_items oi
+           JOIN orders o ON oi.order_id = o.order_id
            JOIN flowers f ON oi.flower_id = f.flower_id
            LEFT JOIN supplier_flowers sf ON f.flower_id = sf.flower_id
            WHERE oi.order_id = ?
-           GROUP BY COALESCE(f.supplier_id, sf.supplier_id, sf.supplier_user_id)`,
+           GROUP BY COALESCE(oi.supplier_id, o.supplier_id, f.supplier_id, sf.supplier_id, sf.supplier_user_id)`,
           [orderId]
         );
 
