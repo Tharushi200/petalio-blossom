@@ -196,6 +196,8 @@ public class FlowerImageHelper {
             return R.drawable.img_flower_eucalyptus;
         } else if (clean.contains("alstroemeria")) {
             return R.drawable.img_flower_alstroemeria;
+        } else if (clean.contains("jasmine")) {
+            return R.drawable.img_flower_jasmine;
         }
 
         return R.drawable.img_flower_rose;
