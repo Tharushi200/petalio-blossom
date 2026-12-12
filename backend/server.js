@@ -6659,6 +6659,30 @@ app.patch('/api/notifications/:id/read', async (req, res) => {
   }
 });
 
+app.patch(['/api/notifications/user/:userId/read-all', '/api/notifications/:userId/read-all'], async (req, res) => {
+  const userId = parseInt(req.params.userId, 10);
+  if (isNaN(userId) || userId <= 0) {
+    return res.status(400).json({ success: false, message: 'Invalid user ID.' });
+  }
+  try {
+    const resolvedSid = await resolveSupplierIdFlexible(userId).catch(() => null);
+    if (resolvedSid && resolvedSid > 0 && resolvedSid !== userId) {
+      await pool.query(
+        "UPDATE notifications SET is_read = 1, status = 'READ' WHERE user_id IN (?, ?)",
+        [userId, resolvedSid]
+      );
+    } else {
+      await pool.query(
+        "UPDATE notifications SET is_read = 1, status = 'READ' WHERE user_id = ?",
+        [userId]
+      );
+    }
+    return res.json({ success: true, message: 'All notifications marked as read.' });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to mark notifications as read', error: error.message });
+  }
+});
+
 // Start Server on all network interfaces (0.0.0.0) so physical Android phone can connect
 app.listen(PORT, '0.0.0.0', () => {
   const ifaces = os.networkInterfaces();
