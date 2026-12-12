@@ -6,7 +6,6 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
@@ -25,19 +24,28 @@ import retrofit2.Callback;
 import retrofit2.Response;
 
 /**
- * D4. Supplier Notifications Activity.
- * Dynamically backed by MySQL via GET /api/suppliers/:supplierId/notifications.
+ * D4. Supplier Estate Alerts & Activity Screen.
+ * Dynamically scoped per logged-in supplier (user_id / supplier_id):
+ *  - "New Requests": active/pending orders awaiting preparation or dispatch.
+ *  - "Customer Reviews & Farm Alerts": customer ratings/reviews, ML forecasts, low-stock & estate alerts.
+ *  - "Recent Activity & Dispatched History": dispatched/completed orders (read-only) & payouts.
  */
 public class SupplierNotificationsActivity extends AppCompatActivity {
 
     private View btnBack;
+    private View scrollAlertsContent;
     private ProgressBar pbLoading;
-    private LinearLayout layoutEmpty;
+    private LinearLayout layoutEmpty, layoutEmptyNewRequests, layoutEmptyReviewsAlerts, layoutEmptyRecentActivity;
     private TextView tvEmpty, tvSubtitle;
-    private RecyclerView rvNotifications;
+    private TextView tvNewRequestsSectionBadge, tvReviewsAlertsSectionBadge, tvRecentActivitySectionBadge;
+    private RecyclerView rvNewRequests, rvReviewsAndAlerts, rvRecentActivity;
 
-    private SupplierNotificationsAdapter adapter;
-    private final List<SupplierNotificationDto> notificationList = new ArrayList<>();
+    private SupplierNotificationsAdapter newRequestsAdapter;
+    private SupplierNotificationsAdapter reviewsAlertsAdapter;
+    private SupplierNotificationsAdapter recentActivityAdapter;
+    private final List<SupplierNotificationDto> newRequestsList = new ArrayList<>();
+    private final List<SupplierNotificationDto> reviewsAndAlertsList = new ArrayList<>();
+    private final List<SupplierNotificationDto> recentActivityList = new ArrayList<>();
     private int currentSupplierId = -1;
 
     @Override
@@ -48,7 +56,7 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
         currentSupplierId = PetalioUserPrefs.getSupplierId(this);
 
         initViews();
-        setupRecyclerView();
+        setupRecyclerViews();
         setupListeners();
         fetchLiveNotifications();
     }
@@ -61,17 +69,42 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
 
     private void initViews() {
         btnBack = findViewById(R.id.btnBackNotifications);
+        scrollAlertsContent = findViewById(R.id.scrollAlertsContent);
         pbLoading = findViewById(R.id.pbSupplierNotificationsLoading);
         layoutEmpty = findViewById(R.id.layoutEmptySupplierNotifications);
         tvEmpty = findViewById(R.id.tvEmptySupplierNotifications);
         tvSubtitle = findViewById(R.id.tvNotificationsSubtitle);
-        rvNotifications = findViewById(R.id.rvSupplierNotifications);
+
+        tvNewRequestsSectionBadge = findViewById(R.id.tvNewRequestsSectionBadge);
+        tvReviewsAlertsSectionBadge = findViewById(R.id.tvReviewsAlertsSectionBadge);
+        tvRecentActivitySectionBadge = findViewById(R.id.tvRecentActivitySectionBadge);
+        layoutEmptyNewRequests = findViewById(R.id.layoutEmptyNewRequests);
+        layoutEmptyReviewsAlerts = findViewById(R.id.layoutEmptyReviewsAlerts);
+        layoutEmptyRecentActivity = findViewById(R.id.layoutEmptyRecentActivity);
+        rvNewRequests = findViewById(R.id.rvSupplierNewRequests);
+        rvReviewsAndAlerts = findViewById(R.id.rvSupplierReviewsAndAlerts);
+        rvRecentActivity = findViewById(R.id.rvSupplierRecentActivity);
     }
 
-    private void setupRecyclerView() {
-        rvNotifications.setLayoutManager(new LinearLayoutManager(this));
-        adapter = new SupplierNotificationsAdapter(notificationList, this::handleNotificationClick);
-        rvNotifications.setAdapter(adapter);
+    private void setupRecyclerViews() {
+        if (rvNewRequests != null) {
+            rvNewRequests.setLayoutManager(new LinearLayoutManager(this));
+            rvNewRequests.setNestedScrollingEnabled(false);
+            newRequestsAdapter = new SupplierNotificationsAdapter(newRequestsList, this::handleNotificationClick);
+            rvNewRequests.setAdapter(newRequestsAdapter);
+        }
+        if (rvReviewsAndAlerts != null) {
+            rvReviewsAndAlerts.setLayoutManager(new LinearLayoutManager(this));
+            rvReviewsAndAlerts.setNestedScrollingEnabled(false);
+            reviewsAlertsAdapter = new SupplierNotificationsAdapter(reviewsAndAlertsList, this::handleNotificationClick);
+            rvReviewsAndAlerts.setAdapter(reviewsAlertsAdapter);
+        }
+        if (rvRecentActivity != null) {
+            rvRecentActivity.setLayoutManager(new LinearLayoutManager(this));
+            rvRecentActivity.setNestedScrollingEnabled(false);
+            recentActivityAdapter = new SupplierNotificationsAdapter(recentActivityList, this::handleNotificationClick);
+            rvRecentActivity.setAdapter(recentActivityAdapter);
+        }
     }
 
     private void setupListeners() {
@@ -91,14 +124,16 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
 
         if (loggedInUserId <= 0) {
             if (pbLoading != null) pbLoading.setVisibility(View.GONE);
-            if (layoutEmpty != null) layoutEmpty.setVisibility(View.VISIBLE);
-            if (rvNotifications != null) rvNotifications.setVisibility(View.GONE);
-            if (tvEmpty != null) tvEmpty.setText("No active estate alerts");
-            if (tvSubtitle != null) tvSubtitle.setText("0 active estate alerts & recent updates");
+            newRequestsList.clear();
+            reviewsAndAlertsList.clear();
+            recentActivityList.clear();
+            renderSections();
             return;
         }
 
-        if (pbLoading != null) pbLoading.setVisibility(View.VISIBLE);
+        if (pbLoading != null && newRequestsList.isEmpty() && reviewsAndAlertsList.isEmpty() && recentActivityList.isEmpty()) {
+            pbLoading.setVisibility(View.VISIBLE);
+        }
 
         ApiClient.getApiService(getApplicationContext())
                 .getNotificationsForUser(loggedInUserId)
@@ -111,23 +146,35 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
 
                         if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
                             List<SupplierNotificationDto> items = response.body().getNotifications();
-                            notificationList.clear();
-                            if (items != null && !items.isEmpty()) {
-                                notificationList.addAll(items);
-                                if (layoutEmpty != null) layoutEmpty.setVisibility(View.GONE);
-                                if (rvNotifications != null) rvNotifications.setVisibility(View.VISIBLE);
-                                if (tvSubtitle != null) {
-                                    tvSubtitle.setText(items.size() + " active estate alerts & recent updates");
+                            newRequestsList.clear();
+                            reviewsAndAlertsList.clear();
+                            recentActivityList.clear();
+
+                            if (items != null) {
+                                List<SupplierNotificationDto> reviewItems = new ArrayList<>();
+                                List<SupplierNotificationDto> otherAlertItems = new ArrayList<>();
+                                for (SupplierNotificationDto item : items) {
+                                    if (item == null) continue;
+                                    String typeUpper = item.getType().toUpperCase();
+                                    if (item.isActiveNewRequest()) {
+                                        newRequestsList.add(item);
+                                    } else if ("REVIEW".equals(typeUpper)) {
+                                        reviewItems.add(item);
+                                    } else if ("FORECAST".equals(typeUpper)
+                                            || "LOW_STOCK".equals(typeUpper)
+                                            || "APPROVAL".equals(typeUpper)
+                                            || "PROCUREMENT".equals(typeUpper)) {
+                                        otherAlertItems.add(item);
+                                    } else {
+                                        recentActivityList.add(item);
+                                    }
                                 }
-                            } else {
-                                if (layoutEmpty != null) layoutEmpty.setVisibility(View.VISIBLE);
-                                if (rvNotifications != null) rvNotifications.setVisibility(View.GONE);
-                                if (tvEmpty != null) tvEmpty.setText("No active estate alerts");
-                                if (tvSubtitle != null) tvSubtitle.setText("0 active estate alerts & recent updates");
+                                reviewsAndAlertsList.addAll(reviewItems);
+                                reviewsAndAlertsList.addAll(otherAlertItems);
                             }
-                            if (adapter != null) adapter.notifyDataSetChanged();
+                            renderSections();
                         } else {
-                            showEmptyState();
+                            renderSections();
                         }
                     }
 
@@ -135,17 +182,67 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
                     public void onFailure(@NonNull Call<SupplierNotificationsResponse> call, @NonNull Throwable t) {
                         if (isFinishing() || isDestroyed()) return;
                         if (pbLoading != null) pbLoading.setVisibility(View.GONE);
-                        showEmptyState();
+                        renderSections();
                     }
                 });
     }
 
-    private void showEmptyState() {
-        if (notificationList.isEmpty()) {
+    private void renderSections() {
+        int newCount = newRequestsList.size();
+        int alertCount = reviewsAndAlertsList.size();
+        int recentCount = recentActivityList.size();
+        int totalCount = newCount + alertCount + recentCount;
+
+        if (tvSubtitle != null) {
+            tvSubtitle.setText(newCount + " pending · " + alertCount + " alerts & reviews · " + recentCount + " history");
+        }
+
+        if (totalCount == 0) {
+            if (scrollAlertsContent != null) scrollAlertsContent.setVisibility(View.GONE);
             if (layoutEmpty != null) layoutEmpty.setVisibility(View.VISIBLE);
-            if (rvNotifications != null) rvNotifications.setVisibility(View.GONE);
-            if (tvEmpty != null) tvEmpty.setText("No active estate alerts");
-            if (tvSubtitle != null) tvSubtitle.setText("0 active estate alerts & recent updates");
+            if (tvEmpty != null) tvEmpty.setText("No active estate alerts or order history yet.");
+        } else {
+            if (layoutEmpty != null) layoutEmpty.setVisibility(View.GONE);
+            if (scrollAlertsContent != null) scrollAlertsContent.setVisibility(View.VISIBLE);
+        }
+
+        if (tvNewRequestsSectionBadge != null) {
+            tvNewRequestsSectionBadge.setText(newCount + " Active");
+        }
+        if (layoutEmptyNewRequests != null) {
+            layoutEmptyNewRequests.setVisibility(newCount == 0 ? View.VISIBLE : View.GONE);
+        }
+        if (rvNewRequests != null) {
+            rvNewRequests.setVisibility(newCount == 0 ? View.GONE : View.VISIBLE);
+        }
+        if (newRequestsAdapter != null) {
+            newRequestsAdapter.notifyDataSetChanged();
+        }
+
+        if (tvReviewsAlertsSectionBadge != null) {
+            tvReviewsAlertsSectionBadge.setText(String.valueOf(alertCount));
+        }
+        if (layoutEmptyReviewsAlerts != null) {
+            layoutEmptyReviewsAlerts.setVisibility(alertCount == 0 ? View.VISIBLE : View.GONE);
+        }
+        if (rvReviewsAndAlerts != null) {
+            rvReviewsAndAlerts.setVisibility(alertCount == 0 ? View.GONE : View.VISIBLE);
+        }
+        if (reviewsAlertsAdapter != null) {
+            reviewsAlertsAdapter.notifyDataSetChanged();
+        }
+
+        if (tvRecentActivitySectionBadge != null) {
+            tvRecentActivitySectionBadge.setText(String.valueOf(recentCount));
+        }
+        if (layoutEmptyRecentActivity != null) {
+            layoutEmptyRecentActivity.setVisibility(recentCount == 0 ? View.VISIBLE : View.GONE);
+        }
+        if (rvRecentActivity != null) {
+            rvRecentActivity.setVisibility(recentCount == 0 ? View.GONE : View.VISIBLE);
+        }
+        if (recentActivityAdapter != null) {
+            recentActivityAdapter.notifyDataSetChanged();
         }
     }
 
@@ -153,7 +250,13 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
         if (item == null) return;
         String type = item.getType().toUpperCase();
 
-        if ("ORDER_REQUEST".equals(type) && item.getOrderId() != null && item.getOrderId() > 0) {
+        boolean isOrderCard = "ORDER_REQUEST".equals(type) || "ORDER_DISPATCHED".equals(type);
+        if (isOrderCard && item.getOrderId() != null && item.getOrderId() > 0) {
+            boolean readOnly = "ORDER_DISPATCHED".equals(type)
+                    || item.isDispatched()
+                    || item.isReadOnly()
+                    || SupplierNotificationDto.isDispatchedOrTerminalStatus(item.getStatus());
+
             Intent intent = new Intent(this, OrderRequestDetailsActivity.class);
             intent.putExtra("order_id", String.valueOf(item.getOrderId()));
             intent.putExtra("order_number", item.getOrderNumber());
@@ -164,6 +267,7 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
             intent.putExtra("delivery_address", item.getDeliveryAddress());
             intent.putExtra("delivery_date", item.getDeliveryDate());
             intent.putExtra("status", item.getStatus());
+            intent.putExtra("read_only", readOnly);
             startActivity(intent);
         } else if ("REVIEW".equals(type)) {
             Intent intent = new Intent(this, SupplierReviewDetailActivity.class);

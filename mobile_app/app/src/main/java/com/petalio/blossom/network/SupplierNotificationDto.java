@@ -78,9 +78,44 @@ public class SupplierNotificationDto {
     @SerializedName("created_at")
     private String createdAt;
 
+    private String section;
+
+    @SerializedName("is_dispatched")
+    private boolean isDispatched;
+
+    @SerializedName("is_read_only")
+    private boolean isReadOnly;
+
     public String getId() { return id != null ? id : ""; }
     public String getType() { return type != null ? type : ""; }
     public String getBadge() { return badge != null ? badge : ""; }
+    public String getSection() { return section != null ? section : ""; }
+    public boolean isDispatched() { return isDispatched; }
+    public boolean isReadOnly() { return isReadOnly; }
+
+    public static boolean isDispatchedOrTerminalStatus(String rawStatus) {
+        if (rawStatus == null) return false;
+        String upper = rawStatus.trim().toUpperCase();
+        return upper.contains("DISPATCH")
+                || upper.contains("SHIP")
+                || upper.contains("DELIVER")
+                || upper.contains("COMPLET")
+                || upper.contains("CANCEL")
+                || upper.contains("REJECT");
+    }
+
+    public boolean isActiveNewRequest() {
+        if (isDispatched || isReadOnly || "ORDER_DISPATCHED".equalsIgnoreCase(getType())) {
+            return false;
+        }
+        if ("RECENT_ACTIVITY".equalsIgnoreCase(getSection())) {
+            return false;
+        }
+        if ("NEW_REQUESTS".equalsIgnoreCase(getSection())) {
+            return !isDispatchedOrTerminalStatus(getStatus());
+        }
+        return "ORDER_REQUEST".equalsIgnoreCase(getType()) && !isDispatchedOrTerminalStatus(getStatus());
+    }
     public String getTitle() { return title != null ? title : ""; }
     public String getSubtitle() {
         if (subtitle != null && !subtitle.isEmpty()) return subtitle;

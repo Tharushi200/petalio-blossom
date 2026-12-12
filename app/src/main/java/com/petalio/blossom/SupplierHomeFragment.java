@@ -318,12 +318,24 @@ public class SupplierHomeFragment extends Fragment {
             int badgeTextRes;
             String pillLabel;
 
-            if ("PAYMENT".equals(type)) {
+            if ("ORDER_DISPATCHED".equals(type)) {
+                boolean isDeliv = "DELIVERED".equalsIgnoreCase(alert.getBadge()) || "DELIVERED".equalsIgnoreCase(alert.getStatus());
+                dotColorRes = isDeliv ? R.color.badge_in_stock_text : R.color.primary_brand;
+                badgeBgRes = R.drawable.bg_badge_in_stock;
+                badgeTextRes = isDeliv ? R.color.badge_in_stock_text : R.color.primary_brand;
+                pillLabel = !alert.getBadge().isEmpty() ? alert.getBadge() : (isDeliv ? "Delivered" : "Dispatched");
+            } else if ("ORDER_REQUEST".equals(type)) {
+                boolean isActive = "PREPARING".equalsIgnoreCase(alert.getBadge()) || "READY".equalsIgnoreCase(alert.getBadge());
+                dotColorRes = isActive ? R.color.badge_in_stock_text : R.color.gold_loyalty;
+                badgeBgRes = isActive ? R.drawable.bg_badge_in_stock : R.drawable.bg_badge_pending_amber;
+                badgeTextRes = isActive ? R.color.badge_in_stock_text : R.color.gold_loyalty;
+                pillLabel = !alert.getBadge().isEmpty() ? alert.getBadge() : "New";
+            } else if ("PAYMENT".equals(type) || "PAID".equals(type) || "PAYOUT".equals(type)) {
                 dotColorRes = R.color.badge_in_stock_text;
                 badgeBgRes = R.drawable.bg_badge_in_stock;
                 badgeTextRes = R.color.badge_in_stock_text;
                 pillLabel = !alert.getBadge().isEmpty() ? alert.getBadge() : "Paid";
-            } else if ("LOW_STOCK".equals(type)) {
+            } else if ("LOW_STOCK".equals(type) || "REVIEW".equals(type)) {
                 dotColorRes = R.color.gold_loyalty;
                 badgeBgRes = R.drawable.bg_badge_pending_amber;
                 badgeTextRes = R.color.gold_loyalty;
@@ -395,6 +407,23 @@ public class SupplierHomeFragment extends Fragment {
             tvBadge.setBackgroundResource(badgeBgRes);
             tvBadge.setPadding(dp8, dp4 / 2, dp8, dp4 / 2);
             row.addView(tvBadge);
+
+            row.setPadding(dp4 / 2, dp8, dp4 / 2, dp8);
+            if ("REVIEW".equals(type)) {
+                row.setOnClickListener(v -> {
+                    Intent revIntent = new Intent(requireActivity(), SupplierReviewDetailActivity.class);
+                    if (alert.getReviewId() != null) revIntent.putExtra("review_id", alert.getReviewId());
+                    if (alert.getFlowerId() != null) revIntent.putExtra("flower_id", alert.getFlowerId());
+                    revIntent.putExtra("flower_name", alert.getFlowerName());
+                    revIntent.putExtra("order_code", alert.getOrderNumber());
+                    revIntent.putExtra("customer_name", alert.getCustomerName());
+                    revIntent.putExtra("rating", alert.getRating());
+                    revIntent.putExtra("review_comment", alert.getReviewComment());
+                    revIntent.putExtra("review_date", !alert.getReviewDate().isEmpty() ? alert.getReviewDate() : alert.getCreatedAt());
+                    revIntent.putExtra("fallback_message", alert.getMessage());
+                    startActivity(revIntent);
+                });
+            }
 
             layoutHomeRecentAlerts.addView(row);
 
