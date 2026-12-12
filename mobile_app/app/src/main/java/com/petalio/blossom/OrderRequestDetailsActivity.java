@@ -22,21 +22,23 @@ import com.petalio.blossom.network.OrderDetailResponse;
 import com.petalio.blossom.network.OrderStatusUpdateRequest;
 
 import java.util.List;
+import java.util.Locale;
 
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
 
 /**
- * D2. Order Request Details Activity.
- * Dynamically displays live MySQL order items, total payment, delivery date, and customer destination,
- * and persists Accept / Reject decisions directly to MySQL.
+ * D2. Order Request Details & Read-Only Dispatch Summary Activity.
+ * - For pending/active orders: displays details and allows Accept -> Prepare & Fulfil Harvest / Continue Fulfilment.
+ * - For Dispatched / Delivered / Cancelled orders: displays a strictly Read-Only Order Summary / Dispatch View.
  */
 public class OrderRequestDetailsActivity extends AppCompatActivity {
 
     private View btnBack;
-    private TextView tvRequestTitle, badgeRequestStatus, tvNeededDate, tvOfferedPayment, tvClientDestination;
-    private LinearLayout layoutItemsContainer;
+    private TextView tvTopBarOrderTitle, tvRequestTitle, badgeRequestStatus, tvNeededDate, tvOfferedPayment, tvClientDestination;
+    private TextView tvReadOnlyBannerTitle, tvReadOnlyBannerSubtitle;
+    private LinearLayout layoutItemsContainer, layoutOrderRequestActions, layoutOrderReadOnlyBanner;
     private Button btnReject, btnAccept;
 
     private int resolvedOrderId = -1;
@@ -48,6 +50,8 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
     private String deliveryAddress = "";
     private String deliveryDate = "";
     private String orderStatus = "PENDING";
+    private String deliveryMetaNote = "";
+    private boolean readOnlyExtra = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,12 +67,17 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
 
     private void initViews() {
         btnBack = findViewById(R.id.btnBackOrderRequest);
+        tvTopBarOrderTitle = findViewById(R.id.tvTopBarOrderTitle);
         tvRequestTitle = findViewById(R.id.tvRequestTitle);
         badgeRequestStatus = findViewById(R.id.badgeRequestStatus);
         layoutItemsContainer = findViewById(R.id.layoutOrderRequestItems);
         tvNeededDate = findViewById(R.id.tvNeededDate);
         tvOfferedPayment = findViewById(R.id.tvOfferedPayment);
         tvClientDestination = findViewById(R.id.tvClientDestination);
+        layoutOrderRequestActions = findViewById(R.id.layoutOrderRequestActions);
+        layoutOrderReadOnlyBanner = findViewById(R.id.layoutOrderReadOnlyBanner);
+        tvReadOnlyBannerTitle = findViewById(R.id.tvReadOnlyBannerTitle);
+        tvReadOnlyBannerSubtitle = findViewById(R.id.tvReadOnlyBannerSubtitle);
         btnReject = findViewById(R.id.btnRejectOrder);
         btnAccept = findViewById(R.id.btnAcceptOrder);
         if (btnReject != null) {
@@ -82,6 +91,8 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
     private void readIntentExtras() {
         Intent i = getIntent();
         if (i == null) return;
+
+        readOnlyExtra = i.getBooleanExtra("read_only", false);
 
         String rawId = i.getStringExtra("order_id");
         if (rawId != null && !rawId.isEmpty()) {
@@ -122,13 +133,53 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
 
     private boolean itemsRenderedFromApi = false;
 
+    private static boolean isDispatchedOrTerminalStatus(String rawStatus) {
+        if (rawStatus == null) return false;
+        String upper = rawStatus.trim().toUpperCase(Locale.US);
+        return upper.contains("DISPATCH")
+                || upper.contains("SHIP")
+                || upper.contains("DELIVER")
+                || upper.contains("COMPLET")
+                || upper.contains("CANCEL")
+                || upper.contains("REJECT");
+    }
+
+    private static boolean isAlreadyAcceptedActiveStatus(String rawStatus) {
+        if (rawStatus == null) return false;
+        String upper = rawStatus.trim().toUpperCase(Locale.US);
+        return upper.contains("PREPAR") || upper.contains("READY") || upper.equals("ACCEPTED");
+    }
+
+    private String formatDisplayStatus(String rawStatus) {
+        if (isBlank(rawStatus)) return "Pending";
+        String upper = rawStatus.trim().toUpperCase(Locale.US);
+        if (upper.contains("DELIVER") || upper.contains("COMPLET")) return "Delivered";
+        if (upper.contains("DISPATCH") || upper.contains("SHIP")) return "Dispatched";
+        if (upper.contains("CANCEL") || upper.contains("REJECT")) return "Cancelled";
+        if (upper.contains("READY")) return "Ready";
+        if (upper.contains("PREPAR") || upper.equals("ACCEPTED")) return "Preparing";
+        if (upper.contains("CONFIRM") || upper.contains("PEND")) return "Pending";
+        return rawStatus.trim();
+    }
+
+    private boolean isCurrentlyReadOnly() {
+        return readOnlyExtra || isDispatchedOrTerminalStatus(orderStatus);
+    }
+
     private void bindSummaryData() {
+        boolean readOnly = isCurrentlyReadOnly();
+        String statusLabel = formatDisplayStatus(orderStatus);
+
         String codeDisplay = !isBlank(orderNumber)
                 ? (orderNumber.startsWith("#") ? orderNumber : "#" + orderNumber)
                 : (resolvedOrderId > 0 ? "#PB-" + resolvedOrderId : "");
 
+        if (tvTopBarOrderTitle != null) {
+            tvTopBarOrderTitle.setText(readOnly ? "Order summary (Read-only)" : "Order request details");
+        }
+
         if (tvRequestTitle != null && !codeDisplay.isEmpty()) {
-            tvRequestTitle.setText("Request " + codeDisplay);
+            tvRequestTitle.setText((readOnly ? "Order Summary " : "Request ") + codeDisplay);
         }
 
         if (!itemsRenderedFromApi && layoutItemsContainer != null && !isBlank(itemsSummary)) {
@@ -139,11 +190,16 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
         }
 
         if (badgeRequestStatus != null) {
-            String stLabel = "PENDING".equalsIgnoreCase(orderStatus) ? "Pending" : orderStatus;
-            badgeRequestStatus.setText(isBlank(stLabel) ? "Pending" : stLabel);
-            if ("PENDING".equalsIgnoreCase(orderStatus)) {
+            badgeRequestStatus.setText(statusLabel);
+            if ("Pending".equalsIgnoreCase(statusLabel)) {
                 badgeRequestStatus.setBackgroundResource(R.drawable.bg_badge_pending_amber);
                 badgeRequestStatus.setTextColor(ContextCompat.getColor(this, R.color.gold_loyalty));
+            } else if ("Cancelled".equalsIgnoreCase(statusLabel)) {
+                badgeRequestStatus.setBackgroundResource(R.drawable.bg_badge_status);
+                badgeRequestStatus.setTextColor(ContextCompat.getColor(this, R.color.badge_dispatched_text));
+            } else if ("Dispatched".equalsIgnoreCase(statusLabel)) {
+                badgeRequestStatus.setBackgroundResource(R.drawable.bg_badge_in_stock);
+                badgeRequestStatus.setTextColor(ContextCompat.getColor(this, R.color.primary_brand));
             } else {
                 badgeRequestStatus.setBackgroundResource(R.drawable.bg_badge_in_stock);
                 badgeRequestStatus.setTextColor(ContextCompat.getColor(this, R.color.badge_in_stock_text));
@@ -168,6 +224,55 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
                 destText.append(deliveryAddress);
             }
             tvClientDestination.setText(destText.length() > 0 ? destText.toString() : "Loading client details...");
+        }
+
+        applyReadOnlyOrActionControls(readOnly, statusLabel);
+    }
+
+    private void applyReadOnlyOrActionControls(boolean readOnly, String statusLabel) {
+        if (readOnly) {
+            if (layoutOrderRequestActions != null) layoutOrderRequestActions.setVisibility(View.GONE);
+            if (btnReject != null) btnReject.setVisibility(View.GONE);
+            if (btnAccept != null) btnAccept.setVisibility(View.GONE);
+            if (layoutOrderReadOnlyBanner != null) layoutOrderReadOnlyBanner.setVisibility(View.VISIBLE);
+
+            if (tvReadOnlyBannerTitle != null) {
+                if ("Delivered".equalsIgnoreCase(statusLabel)) {
+                    tvReadOnlyBannerTitle.setText("Delivered Order · Read-only Summary");
+                    tvReadOnlyBannerTitle.setBackgroundResource(R.drawable.bg_badge_in_stock);
+                    tvReadOnlyBannerTitle.setTextColor(ContextCompat.getColor(this, R.color.badge_in_stock_text));
+                } else if ("Cancelled".equalsIgnoreCase(statusLabel)) {
+                    tvReadOnlyBannerTitle.setText("Cancelled Order · Read-only Summary");
+                    tvReadOnlyBannerTitle.setBackgroundResource(R.drawable.bg_badge_status);
+                    tvReadOnlyBannerTitle.setTextColor(ContextCompat.getColor(this, R.color.badge_dispatched_text));
+                } else {
+                    tvReadOnlyBannerTitle.setText("Dispatched Order · Read-only Summary");
+                    tvReadOnlyBannerTitle.setBackgroundResource(R.drawable.bg_badge_in_stock);
+                    tvReadOnlyBannerTitle.setTextColor(ContextCompat.getColor(this, R.color.primary_brand));
+                }
+            }
+            if (tvReadOnlyBannerSubtitle != null) {
+                if (!isBlank(deliveryMetaNote)) {
+                    tvReadOnlyBannerSubtitle.setText(deliveryMetaNote + " • Status updates locked");
+                } else if ("Delivered".equalsIgnoreCase(statusLabel)) {
+                    tvReadOnlyBannerSubtitle.setText("This order has been completed and delivered. No further actions allowed.");
+                } else if ("Cancelled".equalsIgnoreCase(statusLabel)) {
+                    tvReadOnlyBannerSubtitle.setText("This order was cancelled. No further actions allowed.");
+                } else {
+                    tvReadOnlyBannerSubtitle.setText("This order has already been dispatched. Status updates are locked.");
+                }
+            }
+        } else {
+            if (layoutOrderReadOnlyBanner != null) layoutOrderReadOnlyBanner.setVisibility(View.GONE);
+            if (layoutOrderRequestActions != null) layoutOrderRequestActions.setVisibility(View.VISIBLE);
+            if (btnReject != null) btnReject.setVisibility(View.GONE);
+            if (btnAccept != null) {
+                btnAccept.setVisibility(View.VISIBLE);
+                btnAccept.setEnabled(true);
+                btnAccept.setText(isAlreadyAcceptedActiveStatus(orderStatus)
+                        ? "Continue Harvest Fulfilment →"
+                        : "Prepare & Fulfil Harvest");
+            }
         }
     }
 
@@ -212,7 +317,21 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
                                 deliveryDate = order.order_date;
                             }
 
-                            if (!isBlank(order.fulfilment_status)) {
+                            if (order.delivery != null) {
+                                StringBuilder meta = new StringBuilder();
+                                if (!isBlank(order.delivery.delivery_code)) {
+                                    meta.append(order.delivery.delivery_code);
+                                }
+                                if (!isBlank(order.delivery.driver_name)) {
+                                    if (meta.length() > 0) meta.append(" · ");
+                                    meta.append("Courier: ").append(order.delivery.driver_name);
+                                }
+                                deliveryMetaNote = meta.toString();
+                            }
+
+                            if (isDispatchedOrTerminalStatus(order.status)) {
+                                orderStatus = order.status;
+                            } else if (!isBlank(order.fulfilment_status)) {
                                 orderStatus = order.fulfilment_status;
                             } else if (!isBlank(order.status)) {
                                 orderStatus = order.status;
@@ -260,7 +379,6 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
         float density = getResources().getDisplayMetrics().density;
         int dp38 = (int) (38 * density);
         int dp10 = (int) (10 * density);
-        int dp8 = (int) (8 * density);
 
         for (int i = 0; i < items.size(); i++) {
             OrderDetailResponse.DetailItem item = items.get(i);
@@ -339,6 +457,7 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
         btnBack.setOnClickListener(v -> supportFinishAfterTransition());
 
         btnReject.setOnClickListener(v -> {
+            if (isCurrentlyReadOnly()) return;
             if (resolvedOrderId <= 0) {
                 Toast.makeText(this, "Order ID not available", Toast.LENGTH_SHORT).show();
                 return;
@@ -351,10 +470,37 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
                     .show();
         });
 
-        btnAccept.setOnClickListener(v -> submitOrderAcceptance());
+        btnAccept.setOnClickListener(v -> {
+            if (isCurrentlyReadOnly()) {
+                Toast.makeText(this, "Order already dispatched/completed (read-only).", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (isAlreadyAcceptedActiveStatus(orderStatus)) {
+                openHarvestFulfilment(formatDisplayStatus(orderStatus));
+            } else {
+                submitOrderAcceptance();
+            }
+        });
+    }
+
+    private void openHarvestFulfilment(String initialStatus) {
+        Intent intent = new Intent(OrderRequestDetailsActivity.this, HarvestFulfilmentActivity.class);
+        intent.putExtra("order_id", String.valueOf(resolvedOrderId));
+        intent.putExtra("order_code", orderNumber);
+        intent.putExtra("flower_summary", itemsSummary);
+        intent.putExtra("quantity", totalQuantity);
+        intent.putExtra("delivery_address", deliveryAddress);
+        intent.putExtra("customer_name", customerName);
+        intent.putExtra("status", initialStatus);
+        startActivity(intent);
+        finish();
     }
 
     private void submitOrderAcceptance() {
+        if (isCurrentlyReadOnly()) {
+            Toast.makeText(this, "Order already dispatched/completed (read-only).", Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (resolvedOrderId <= 0) {
             Toast.makeText(this, "Order ID not loaded yet", Toast.LENGTH_SHORT).show();
             return;
@@ -375,16 +521,7 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
 
                         if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
                             Toast.makeText(OrderRequestDetailsActivity.this, "Order accepted! Proceeding to harvest fulfilment...", Toast.LENGTH_SHORT).show();
-                            Intent intent = new Intent(OrderRequestDetailsActivity.this, HarvestFulfilmentActivity.class);
-                            intent.putExtra("order_id", String.valueOf(resolvedOrderId));
-                            intent.putExtra("order_code", orderNumber);
-                            intent.putExtra("flower_summary", itemsSummary);
-                            intent.putExtra("quantity", totalQuantity);
-                            intent.putExtra("delivery_address", deliveryAddress);
-                            intent.putExtra("customer_name", customerName);
-                            intent.putExtra("status", "Preparing");
-                            startActivity(intent);
-                            finish();
+                            openHarvestFulfilment("Preparing");
                         } else {
                             Toast.makeText(OrderRequestDetailsActivity.this,
                                     ApiClient.extractErrorMessage(response, "Could not accept order on server."),
@@ -403,6 +540,7 @@ public class OrderRequestDetailsActivity extends AppCompatActivity {
     }
 
     private void submitOrderRejection() {
+        if (isCurrentlyReadOnly()) return;
         btnReject.setEnabled(false);
         btnAccept.setEnabled(false);
 

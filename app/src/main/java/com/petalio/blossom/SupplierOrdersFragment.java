@@ -456,6 +456,24 @@ public class SupplierOrdersFragment extends Fragment {
 
             holder.btnRejectOrder
                     .setOnClickListener(v -> updateOrderStatusOnServer(order.getOrderId(), "CANCELLED", "Cancelled"));
+
+            final boolean readOnlyCard = isDelivered || isDispatched || isCancelled;
+            holder.itemView.setOnClickListener(v -> openOrderSummary(holder.itemView.getContext(), order, readOnlyCard));
+        }
+
+        private void openOrderSummary(Context ctx, SupplierOrderDto order, boolean readOnly) {
+            Intent intent = new Intent(ctx, OrderRequestDetailsActivity.class);
+            intent.putExtra("order_id", String.valueOf(order.getOrderId()));
+            intent.putExtra("order_number", order.getOrderCode());
+            intent.putExtra("items_summary", order.getFlowerSummary());
+            intent.putExtra("total_quantity", order.getTotalQuantity());
+            intent.putExtra("total_amount", order.getTotalAmount());
+            intent.putExtra("customer_name", order.getCustomerName());
+            intent.putExtra("delivery_address", order.getDeliveryAddress().isEmpty() ? order.getDeliveryCity() : order.getDeliveryAddress());
+            intent.putExtra("delivery_date", order.getCreatedAt());
+            intent.putExtra("status", order.getFulfilmentStatus().isEmpty() ? order.getStatus() : order.getFulfilmentStatus());
+            intent.putExtra("read_only", readOnly);
+            ctx.startActivity(intent);
         }
 
         private void openHarvestFulfilment(Context ctx, SupplierOrderDto order) {

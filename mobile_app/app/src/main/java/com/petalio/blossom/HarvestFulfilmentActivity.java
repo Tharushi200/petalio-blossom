@@ -73,6 +73,36 @@ public class HarvestFulfilmentActivity extends AppCompatActivity {
         btnUpdateStatus = findViewById(R.id.btnUpdateStatus);
     }
 
+    private boolean isOrderLockedReadOnly = false;
+
+    private static boolean isTerminalOrDispatched(String rawStatus) {
+        if (rawStatus == null) return false;
+        String upper = rawStatus.trim().toUpperCase();
+        return upper.contains("DISPATCH")
+                || upper.contains("SHIP")
+                || upper.contains("DELIVER")
+                || upper.contains("COMPLET")
+                || upper.contains("CANCEL")
+                || upper.contains("REJECT");
+    }
+
+    private void lockReadOnlyMode(String rawStatus) {
+        isOrderLockedReadOnly = true;
+        if (etHarvestedQty != null) etHarvestedQty.setEnabled(false);
+        if (chipPreparing != null) chipPreparing.setEnabled(false);
+        if (chipReady != null) chipReady.setEnabled(false);
+        if (chipDispatched != null) chipDispatched.setEnabled(false);
+        if (btnUpdateStatus != null) {
+            btnUpdateStatus.setEnabled(false);
+            btnUpdateStatus.setAlpha(0.55f);
+            String label = rawStatus != null && !rawStatus.trim().isEmpty() ? rawStatus.trim() : "Dispatched";
+            btnUpdateStatus.setText("Already " + label + " (Read-only)");
+        }
+        if (tvFulfilSubtitle != null) {
+            tvFulfilSubtitle.setText("This order has already been dispatched. Status updates are locked.");
+        }
+    }
+
     private void bindIntentData() {
         String orderIdStr = getIntent().getStringExtra("order_id");
         orderCode = getIntent().getStringExtra("order_code");
@@ -103,6 +133,9 @@ public class HarvestFulfilmentActivity extends AppCompatActivity {
 
         if (initialStatus != null && !initialStatus.isEmpty()) {
             selectChip(initialStatus);
+            if (isTerminalOrDispatched(initialStatus)) {
+                lockReadOnlyMode(initialStatus);
+            }
         } else {
             selectChip("Ready");
         }
@@ -163,6 +196,14 @@ public class HarvestFulfilmentActivity extends AppCompatActivity {
 
                             String catSummary = categories.isEmpty() ? "" : TextUtils.join(", ", categories);
                             updateSpecsUI(catSummary, order.delivery, order.order_date);
+
+                            String liveSt = !TextUtils.isEmpty(order.fulfilment_status) ? order.fulfilment_status : order.status;
+                            if (isTerminalOrDispatched(order.status) || isTerminalOrDispatched(liveSt)) {
+                                selectChip(isTerminalOrDispatched(order.status) ? order.status : liveSt);
+                                lockReadOnlyMode(liveSt);
+                            } else if (!TextUtils.isEmpty(liveSt)) {
+                                selectChip(liveSt);
+                            }
                         }
                     }
 
@@ -242,10 +283,16 @@ public class HarvestFulfilmentActivity extends AppCompatActivity {
         AnimationUtilsHelper.applyPressScale(chipDispatched);
 
         btnBack.setOnClickListener(v -> supportFinishAfterTransition());
-        chipPreparing.setOnClickListener(v -> selectChip("Preparing"));
-        chipReady.setOnClickListener(v -> selectChip("Ready"));
-        chipDispatched.setOnClickListener(v -> selectChip("Dispatched"));
-        btnUpdateStatus.setOnClickListener(v -> submitFulfilmentStatus());
+        chipPreparing.setOnClickListener(v -> { if (!isOrderLockedReadOnly) selectChip("Preparing"); });
+        chipReady.setOnClickListener(v -> { if (!isOrderLockedReadOnly) selectChip("Ready"); });
+        chipDispatched.setOnClickListener(v -> { if (!isOrderLockedReadOnly) selectChip("Dispatched"); });
+        btnUpdateStatus.setOnClickListener(v -> {
+            if (isOrderLockedReadOnly) {
+                Toast.makeText(this, "This order is already dispatched/completed (read-only).", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            submitFulfilmentStatus();
+        });
     }
 
     private void selectChip(String status) {
