@@ -6,6 +6,11 @@ backend/node_modules/
 # Build output
 admin_web/dist/
 admin_web/.vite/
+*.apk
+mobile_app/**/build/
+
+# Runtime uploads
+backend/public/images/uploads/
 
 # Python
 ml_service/__pycache__/
