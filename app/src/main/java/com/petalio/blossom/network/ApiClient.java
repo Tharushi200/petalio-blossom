@@ -41,17 +41,19 @@ public class ApiClient {
     private static final String KEY_SERVER_IP = "SERVER_IP";
     private static final String KEY_SERVER_URL = "SERVER_URL";
 
-    // USB reverse port (127.0.0.1) + Windows Mobile Hotspot (192.168.137.1) + known Wi-Fi/Hotspot hosts
+    // USB reverse port (127.0.0.1) + this PC Wi-Fi (192.168.100.195) + known fallbacks
     public static final String DEFAULT_SERVER_IP = "127.0.0.1";
+    public static final String CURRENT_WIFI_IP = "192.168.100.195";
+    private static final String KEY_HOST_SIGNATURE = "HOST_SIGNATURE";
     public static final String HOTSPOT_SERVER_IP = "192.168.137.1";
     public static final String PHONE_HOTSPOT_KNOWN_IP = "192.168.72.181";
     public static final String CAMPUS_WIFI_IP = "192.168.57.13";
     public static final String HOME_WIFI_IP = "192.168.8.183";
-    public static final String DEFAULT_PORT = "5000";
+    public static final String DEFAULT_PORT = "5001";
     public static final String DEFAULT_BASE_URL = "http://" + DEFAULT_SERVER_IP + ":" + DEFAULT_PORT + "/api/";
 
     // Android Emulator loopback alias (if running on emulator instead of physical phone)
-    public static final String EMULATOR_BASE_URL = "http://10.0.2.2:5000/api/";
+    public static final String EMULATOR_BASE_URL = "http://10.0.2.2:5001/api/";
 
     private static Retrofit retrofit = null;
     private static volatile String activeBaseUrl = null;
@@ -101,6 +103,15 @@ public class ApiClient {
         String defaultIp = isEmulator() ? "10.0.2.2" : DEFAULT_SERVER_IP;
         if (context != null) {
             SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            String hostSig = prefs.getString(KEY_HOST_SIGNATURE, "");
+            if (!CURRENT_WIFI_IP.equals(hostSig)) {
+                prefs.edit()
+                        .remove(KEY_SERVER_URL)
+                        .putString(KEY_SERVER_IP, defaultIp)
+                        .putString(KEY_HOST_SIGNATURE, CURRENT_WIFI_IP)
+                        .apply();
+                return normalizeBaseUrl(defaultIp);
+            }
             String savedUrl = prefs.getString(KEY_SERVER_URL, null);
             if (savedUrl != null && !savedUrl.trim().isEmpty()) {
                 return normalizeBaseUrl(savedUrl);
@@ -136,6 +147,11 @@ public class ApiClient {
 
     private static List<String> buildCandidateBaseUrls(Context context, String failedBaseUrl) {
         Set<String> candidates = new LinkedHashSet<>();
+        if (isEmulator()) {
+            candidates.add(EMULATOR_BASE_URL);
+        }
+        candidates.add(normalizeBaseUrl(DEFAULT_SERVER_IP));
+        candidates.add(normalizeBaseUrl(CURRENT_WIFI_IP));
         if (context != null) {
             SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
             String savedUrl = prefs.getString(KEY_SERVER_URL, null);
@@ -147,10 +163,6 @@ public class ApiClient {
                 candidates.add(normalizeBaseUrl(savedIp));
             }
         }
-        if (isEmulator()) {
-            candidates.add(EMULATOR_BASE_URL);
-        }
-        candidates.add(normalizeBaseUrl(DEFAULT_SERVER_IP));
         candidates.add(normalizeBaseUrl(PHONE_HOTSPOT_KNOWN_IP));
         candidates.add(normalizeBaseUrl(HOTSPOT_SERVER_IP));
         candidates.add(normalizeBaseUrl(CAMPUS_WIFI_IP));
@@ -226,15 +238,15 @@ public class ApiClient {
                     try {
                         if (winner.get() != null || targetIp.equals(selfIp)) return;
                         try (Socket socket = new Socket()) {
-                            socket.connect(new InetSocketAddress(targetIp, 5000), 320);
+                            socket.connect(new InetSocketAddress(targetIp, 5001), 320);
                         }
-                        String rootUrl = "http://" + targetIp + ":5000/";
+                        String rootUrl = "http://" + targetIp + ":5001/";
                         Request probeReq = new Request.Builder().url(rootUrl).get().build();
                         try (Response resp = client.newCall(probeReq).execute()) {
                             if (resp.isSuccessful() && resp.body() != null) {
                                 String body = resp.body().string();
                                 if (body.contains("Petalio")) {
-                                    if (winner.compareAndSet(null, "http://" + targetIp + ":5000/api/")) {
+                                    if (winner.compareAndSet(null, "http://" + targetIp + ":5001/api/")) {
                                         while (latch.getCount() > 0) latch.countDown();
                                     }
                                 }
@@ -279,41 +291,20 @@ public class ApiClient {
         OkHttpClient client = getProbeClient();
         String found = null;
 
-        if (!candidates.isEmpty()) {
-            ExecutorService pool = Executors.newFixedThreadPool(Math.min(6, candidates.size()));
-            CountDownLatch latch = new CountDownLatch(candidates.size());
-            AtomicReference<String> winner = new AtomicReference<>(null);
-
-            for (final String candidateBase : candidates) {
-                pool.execute(() -> {
-                    try {
-                        if (winner.get() != null) return;
-                        String rootUrl = candidateBase.endsWith("/api/")
-                                ? candidateBase.substring(0, candidateBase.length() - 4)
-                                : candidateBase;
-                        Request probeReq = new Request.Builder().url(rootUrl).get().build();
-                        try (Response resp = client.newCall(probeReq).execute()) {
-                            if (resp.isSuccessful() && resp.body() != null && resp.body().string().contains("Petalio")) {
-                                if (winner.compareAndSet(null, candidateBase)) {
-                                    while (latch.getCount() > 0) latch.countDown();
-                                }
-                            }
-                        }
-                    } catch (Exception ignored) {
-                    } finally {
-                        latch.countDown();
-                    }
-                });
-            }
-
+        // Probe candidates in strict priority order so local USB / THIS PC Wi-Fi always wins
+        for (final String candidateBase : candidates) {
             try {
-                latch.await(1200, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            } finally {
-                pool.shutdownNow();
-            }
-            found = winner.get();
+                String rootUrl = candidateBase.endsWith("/api/")
+                        ? candidateBase.substring(0, candidateBase.length() - 4)
+                        : candidateBase;
+                Request probeReq = new Request.Builder().url(rootUrl).get().build();
+                try (Response resp = client.newCall(probeReq).execute()) {
+                    if (resp.isSuccessful() && resp.body() != null && resp.body().string().contains("Petalio")) {
+                        found = candidateBase;
+                        break;
+                    }
+                }
+            } catch (Exception ignored) { }
         }
 
         if (found == null) {
@@ -325,7 +316,9 @@ public class ApiClient {
             if (context != null) {
                 SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
                 HttpUrl parsed = HttpUrl.parse(found);
-                SharedPreferences.Editor ed = prefs.edit().putString(KEY_SERVER_URL, found);
+                SharedPreferences.Editor ed = prefs.edit()
+                        .putString(KEY_SERVER_URL, found)
+                        .putString(KEY_HOST_SIGNATURE, CURRENT_WIFI_IP);
                 if (parsed != null) {
                     ed.putString(KEY_SERVER_IP, parsed.host());
                 }
