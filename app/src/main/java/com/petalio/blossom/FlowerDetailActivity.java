@@ -63,6 +63,7 @@ public class FlowerDetailActivity extends AppCompatActivity {
     private int supplierId = 0;
     private String supplierName = "";
     private String supplierCity = "";
+    private String flowerImageUrl = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -133,6 +134,8 @@ public class FlowerDetailActivity extends AppCompatActivity {
         hasExplicitSupplierOffer = (supplierId > 0 && !supplierName.trim().isEmpty());
         avgRating = getIntent().getDoubleExtra("FLOWER_RATING", 0.0);
         reviewCount = getIntent().getIntExtra("FLOWER_REVIEWS", 0);
+        flowerImageUrl = getIntent().getStringExtra("FLOWER_IMAGE_URL");
+        if (flowerImageUrl == null) flowerImageUrl = "";
 
         bindFlowerUi(name, category, unitPrice, available, soldCount, avgRating, reviewCount);
     }
@@ -151,6 +154,7 @@ public class FlowerDetailActivity extends AppCompatActivity {
                             soldCount = dto.getSoldCount();
                             avgRating = dto.getAvgRating();
                             reviewCount = dto.getReviewCount();
+                            flowerImageUrl = dto.getImageUrl() != null ? dto.getImageUrl() : "";
                             int resolvedStock = dto.getStockQuantity();
                             if (!hasExplicitSupplierOffer || dto.getSupplierId() == supplierId) {
                                 unitPrice = (int) Math.round(dto.getUnitPrice());
@@ -158,6 +162,12 @@ public class FlowerDetailActivity extends AppCompatActivity {
                                     supplierId = dto.getSupplierId();
                                     supplierName = dto.getSupplierName();
                                     supplierCity = dto.getSupplierCity();
+                                }
+                                for (FlowerDto.SupplierOfferDto offer : dto.getSupplierOffers()) {
+                                    if (offer.getSupplierId() == supplierId && !offer.getImageUrl().isEmpty()) {
+                                        flowerImageUrl = offer.getImageUrl();
+                                        break;
+                                    }
                                 }
                             } else {
                                 if (intentAvailable >= 0) {
@@ -170,6 +180,9 @@ public class FlowerDetailActivity extends AppCompatActivity {
                                         }
                                         if (offer.getSupplyCapacity() > 0) {
                                             resolvedStock = offer.getSupplyCapacity();
+                                        }
+                                        if (!offer.getImageUrl().isEmpty()) {
+                                            flowerImageUrl = offer.getImageUrl();
                                         }
                                         supplierName = offer.getSupplierName();
                                         supplierCity = offer.getSupplierCity();
@@ -322,12 +335,17 @@ public class FlowerDetailActivity extends AppCompatActivity {
         }
 
         tvDetailBigIcon.clearColorFilter();
-        tvDetailBigIcon.setImageResource(FlowerImageHelper.getDrawableForFlower(flowerName));
-        if (!flowerName.isEmpty() && flowerName.toLowerCase().contains("rose") && !flowerName.toLowerCase().contains("tuberose")) {
-            FlowerImageHelper.applyFocalCrop(tvDetailBigIcon, 0.15f);
-        } else {
-            FlowerImageHelper.resetCrop(tvDetailBigIcon);
-        }
+        boolean isRose = !flowerName.isEmpty() && flowerName.toLowerCase().contains("rose") && !flowerName.toLowerCase().contains("tuberose");
+        FlowerImageHelper.loadFlowerImage(
+                tvDetailBigIcon,
+                this,
+                flowerImageUrl,
+                flowerName,
+                400,
+                320,
+                isRose,
+                0.15f
+        );
 
         availableStock = Math.max(0, available);
         tvDetailPrice.setText("Rs. " + price + " / stem");
@@ -538,7 +556,7 @@ public class FlowerDetailActivity extends AppCompatActivity {
                     cat,
                     unitPrice,
                     quantity,
-                    flowerName.toLowerCase(),
+                    (flowerImageUrl != null && !flowerImageUrl.isEmpty()) ? flowerImageUrl : flowerName.toLowerCase(),
                     availableStock,
                     supplierId,
                     supplierName

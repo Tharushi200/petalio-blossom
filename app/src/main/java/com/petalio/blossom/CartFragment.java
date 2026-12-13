@@ -202,7 +202,8 @@ public class CartFragment extends Fragment {
                 FlowerImageHelper.loadFlowerImage(
                         ivCartItemPhoto,
                         getContext(),
-                        FlowerImageHelper.getDrawableForFlower(item.getName()),
+                        item.getImageUrl(),
+                        item.getName(),
                         80, 80, false, 0.5f
                 );
 

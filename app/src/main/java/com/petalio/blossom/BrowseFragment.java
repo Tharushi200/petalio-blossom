@@ -425,6 +425,7 @@ public class BrowseFragment extends Fragment {
                     item.supplierIds = Collections.singletonList(offer.getSupplierId());
                     item.supplierName = offer.getSupplierName();
                     item.supplierCity = offer.getSupplierCity();
+                    item.imageUrl = !offer.getImageUrl().isEmpty() ? offer.getImageUrl() : (dto.getImageUrl() != null ? dto.getImageUrl() : "");
                     liveItems.add(item);
                 }
             } else {
@@ -444,6 +445,10 @@ public class BrowseFragment extends Fragment {
                 item.supplierIds = dto.getSupplierIds();
                 item.supplierName = dto.getSupplierName();
                 item.supplierCity = dto.getSupplierCity();
+                String singleImg = (dto.getImageUrl() != null && !dto.getImageUrl().isEmpty())
+                        ? dto.getImageUrl()
+                        : (offers != null && !offers.isEmpty() ? offers.get(0).getImageUrl() : "");
+                item.imageUrl = singleImg != null ? singleImg : "";
                 liveItems.add(item);
             }
         }
@@ -468,6 +473,7 @@ public class BrowseFragment extends Fragment {
                     || !a.getSupplierIds().equals(b.getSupplierIds())
                     || a.getSupplierOffers().size() != b.getSupplierOffers().size()
                     || !a.getSupplierName().equals(b.getSupplierName())
+                    || !String.valueOf(a.getImageUrl()).equals(String.valueOf(b.getImageUrl()))
                     || !a.getCreatedAt().equals(b.getCreatedAt())) {
                 return true;
             }
@@ -476,7 +482,8 @@ public class BrowseFragment extends Fragment {
             for (int j = 0; j < oa.size(); j++) {
                 if (oa.get(j).getSupplierId() != ob.get(j).getSupplierId()
                         || oa.get(j).getSupplyCapacity() != ob.get(j).getSupplyCapacity()
-                        || Math.round(oa.get(j).getSupplyPrice()) != Math.round(ob.get(j).getSupplyPrice())) {
+                        || Math.round(oa.get(j).getSupplyPrice()) != Math.round(ob.get(j).getSupplyPrice())
+                        || !oa.get(j).getImageUrl().equals(ob.get(j).getImageUrl())) {
                     return true;
                 }
             }
@@ -507,6 +514,9 @@ public class BrowseFragment extends Fragment {
                     lastWishlistSignature = buildWishlistSignature(dtos);
 
                     if (flowerAdapter != null && (!wasLoaded || changed || flowerAdapter.getMasterCount() == 0)) {
+                        if (changed) {
+                            FlowerImageHelper.clearImageCache();
+                        }
                         List<WishlistManager.FlowerItem> liveItems = mapDtosToItems(dtos);
                         flowerAdapter.setMasterData(liveItems);
                         applyFilters();

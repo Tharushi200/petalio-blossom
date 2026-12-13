@@ -49,14 +49,16 @@ public class WishlistActivity extends AppCompatActivity {
         final String supplierCity;
         final int unitPrice;
         final int stockQty;
+        final String imageUrl;
 
-        WishlistEntry(FlowerDto dto, int supplierId, String supplierName, String supplierCity, int unitPrice, int stockQty) {
+        WishlistEntry(FlowerDto dto, int supplierId, String supplierName, String supplierCity, int unitPrice, int stockQty, String imageUrl) {
             this.dto = dto;
             this.supplierId = supplierId;
             this.supplierName = supplierName;
             this.supplierCity = supplierCity;
             this.unitPrice = unitPrice;
             this.stockQty = stockQty;
+            this.imageUrl = imageUrl != null ? imageUrl : "";
         }
     }
 
@@ -141,7 +143,8 @@ public class WishlistActivity extends AppCompatActivity {
                                                 seenKeys.add(key);
                                                 int p = offer.getSupplyPrice() > 0 ? (int) Math.round(offer.getSupplyPrice()) : (int) Math.round(dto.getUnitPrice());
                                                 int s = offer.getSupplyCapacity() > 0 ? offer.getSupplyCapacity() : dto.getStockQuantity();
-                                                savedFlowers.add(new WishlistEntry(dto, sid, offer.getSupplierName(), offer.getSupplierCity(), p, s));
+                                                String img = !offer.getImageUrl().isEmpty() ? offer.getImageUrl() : (dto.getImageUrl() != null ? dto.getImageUrl() : "");
+                                                savedFlowers.add(new WishlistEntry(dto, sid, offer.getSupplierName(), offer.getSupplierCity(), p, s, img));
                                             }
                                         }
                                     } else {
@@ -155,7 +158,8 @@ public class WishlistActivity extends AppCompatActivity {
                                                     dto.getSupplierName(),
                                                     dto.getSupplierCity(),
                                                     (int) Math.round(dto.getUnitPrice()),
-                                                    dto.getStockQuantity()));
+                                                    dto.getStockQuantity(),
+                                                    dto.getImageUrl()));
                                         }
                                     }
                                 }
@@ -264,7 +268,16 @@ public class WishlistActivity extends AppCompatActivity {
                     ? entry.supplierName : dto.getCategory();
             holder.tvMeta.setText(farmLabel + " • " + entry.stockQty + " stems in stock");
             holder.tvPrice.setText("Rs. " + unitPrice + " / stem");
-            holder.ivFlower.setImageResource(FlowerImageHelper.getDrawableForFlower(dto.getName()));
+            FlowerImageHelper.loadFlowerImage(
+                    holder.ivFlower,
+                    WishlistActivity.this,
+                    entry.imageUrl,
+                    dto.getName(),
+                    80,
+                    80,
+                    false,
+                    0.5f
+            );
 
             AnimationUtilsHelper.applyPressScale(holder.card);
             AnimationUtilsHelper.applyPressScale(holder.btnAddToCart);
@@ -287,6 +300,7 @@ public class WishlistActivity extends AppCompatActivity {
                 intent.putExtra("FLOWER_SUPPLIER_ID", entry.supplierId);
                 intent.putExtra("FLOWER_SUPPLIER_NAME", entry.supplierName);
                 intent.putExtra("FLOWER_SUPPLIER_CITY", entry.supplierCity);
+                intent.putExtra("FLOWER_IMAGE_URL", entry.imageUrl);
                 startActivity(intent);
             });
 
@@ -312,7 +326,7 @@ public class WishlistActivity extends AppCompatActivity {
                         dto.getCategory(),
                         unitPrice,
                         1,
-                        dto.getName().toLowerCase().replace(" ", "_"),
+                        !entry.imageUrl.isEmpty() ? entry.imageUrl : dto.getName().toLowerCase().replace(" ", "_"),
                         entry.stockQty,
                         entry.supplierId,
                         entry.supplierName));

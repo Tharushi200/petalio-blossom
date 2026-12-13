@@ -44,6 +44,7 @@ public class WishlistManager {
         public List<Integer> supplierIds = new java.util.ArrayList<>();
         public String supplierName = "";
         public String supplierCity = "";
+        public String imageUrl = "";
 
         public FlowerItem(int id, String name, String category, int price, int available, String icon) {
             this.id = id;

@@ -7,17 +7,26 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.drawable.Drawable;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
 import android.util.LruCache;
 import android.widget.ImageView;
 
 import androidx.annotation.DrawableRes;
 import androidx.core.content.ContextCompat;
 
+import com.petalio.blossom.network.ApiClient;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
+import okhttp3.Request;
+import okhttp3.Response;
 
 /**
  * FlowerImageHelper: Maps flower names to their authentic botanical drawables,
@@ -98,6 +107,149 @@ public class FlowerImageHelper {
                 }
             });
         });
+    }
+
+    /**
+     * Loads a flower image from remote/uploaded image_url when present, falling back cleanly
+     * to the local botanical drawable for flowerName if imageUrl is empty or unreachable.
+     */
+    public static void loadFlowerImage(
+            final ImageView imageView,
+            final Context context,
+            final String imageUrl,
+            final String flowerName,
+            final int reqWidthDp,
+            final int reqHeightDp,
+            final boolean applyTopCrop,
+            final float focalY
+    ) {
+        if (imageView == null || context == null) return;
+
+        final int fallbackResId = getDrawableForFlower(flowerName);
+        final String resolvedUrl = ApiClient.resolveImageUrl(context, imageUrl);
+        if (resolvedUrl.isEmpty() || (!resolvedUrl.startsWith("http://") && !resolvedUrl.startsWith("https://"))) {
+            loadFlowerImage(imageView, context, fallbackResId, reqWidthDp, reqHeightDp, applyTopCrop, focalY);
+            return;
+        }
+
+        float density = context.getResources().getDisplayMetrics().density;
+        final int reqWidthPx = Math.max(80, Math.round(reqWidthDp * density));
+        final int reqHeightPx = Math.max(80, Math.round(reqHeightDp * density));
+        final String cacheKey = "url:" + resolvedUrl + "_" + reqWidthPx + "x" + reqHeightPx;
+
+        Bitmap cached = BITMAP_CACHE.get(cacheKey);
+        final boolean isCustomUploaded = resolvedUrl.contains("/uploads/") || !resolvedUrl.endsWith("/images/rose.jpg");
+        if (cached != null && !cached.isRecycled()) {
+            imageView.setTag(R.id.tag_flower_image_key, cacheKey);
+            imageView.setBackgroundColor(Color.TRANSPARENT);
+            imageView.setImageBitmap(cached);
+            if (applyTopCrop && !isCustomUploaded) applyFocalCrop(imageView, focalY);
+            else resetCrop(imageView);
+            return;
+        }
+
+        imageView.setTag(R.id.tag_flower_image_key, cacheKey);
+        imageView.setImageResource(fallbackResId);
+        if (applyTopCrop && !isCustomUploaded) applyFocalCrop(imageView, focalY);
+        else resetCrop(imageView);
+
+        final Context appContext = context.getApplicationContext();
+        IMAGE_EXECUTOR.execute(() -> {
+            Bitmap bmp = BITMAP_CACHE.get(cacheKey);
+            if (bmp == null || bmp.isRecycled()) {
+                try {
+                    Request req = new Request.Builder()
+                            .url(resolvedUrl)
+                            .header("Cache-Control", "no-cache")
+                            .get()
+                            .build();
+                    try (Response resp = ApiClient.getHttpClient(appContext).newCall(req).execute()) {
+                        if (resp.isSuccessful() && resp.body() != null) {
+                            byte[] bytes = resp.body().bytes();
+                            bmp = decodeSampledBytes(bytes, reqWidthPx, reqHeightPx);
+                            if (bmp != null) {
+                                BITMAP_CACHE.put(cacheKey, bmp);
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+
+            if (bmp == null) return;
+            final Bitmap finalBitmap = bmp;
+            MAIN_HANDLER.post(() -> {
+                Object activeTag = imageView.getTag(R.id.tag_flower_image_key);
+                if (!cacheKey.equals(activeTag)) return;
+                imageView.setBackgroundColor(Color.TRANSPARENT);
+                imageView.setImageBitmap(finalBitmap);
+                if (applyTopCrop && !isCustomUploaded) applyFocalCrop(imageView, focalY);
+                else resetCrop(imageView);
+            });
+        });
+    }
+
+    public static void clearImageCache() {
+        BITMAP_CACHE.evictAll();
+    }
+
+    public static Bitmap decodeUriBitmap(Context context, Uri uri, int maxDim) {
+        if (context == null || uri == null) return null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream is = context.getContentResolver().openInputStream(uri)) {
+                BitmapFactory.decodeStream(is, null, bounds);
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = calculateInSampleSize(bounds, maxDim, maxDim);
+            opts.inJustDecodeBounds = false;
+            try (InputStream is2 = context.getContentResolver().openInputStream(uri)) {
+                return BitmapFactory.decodeStream(is2, null, opts);
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    public static String uriToBase64Jpeg(Context context, Uri uri) {
+        Bitmap bmp = decodeUriBitmap(context, uri, 900);
+        return bitmapToBase64Jpeg(bmp);
+    }
+
+    public static String bitmapToBase64Jpeg(Bitmap bitmap) {
+        if (bitmap == null) return null;
+        try {
+            int w = bitmap.getWidth();
+            int h = bitmap.getHeight();
+            Bitmap scaled = bitmap;
+            int maxDim = 900;
+            if (w > maxDim || h > maxDim) {
+                float ratio = Math.min((float) maxDim / w, (float) maxDim / h);
+                scaled = Bitmap.createScaledBitmap(bitmap, Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio)), true);
+            }
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos);
+            if (scaled != bitmap) {
+                scaled.recycle();
+            }
+            return "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static Bitmap decodeSampledBytes(byte[] bytes, int reqWidth, int reqHeight) {
+        if (bytes == null || bytes.length == 0) return null;
+        try {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+            options.inSampleSize = calculateInSampleSize(options, reqWidth, reqHeight);
+            options.inJustDecodeBounds = false;
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     public static void preloadFlowerImages(final Context context, final List<WishlistManager.FlowerItem> items, final int reqWidthDp, final int reqHeightDp) {

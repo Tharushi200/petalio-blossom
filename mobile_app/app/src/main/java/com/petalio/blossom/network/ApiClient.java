@@ -379,8 +379,8 @@ public class ApiClient {
 
             OkHttpClient okHttpClient = new OkHttpClient.Builder()
                     .connectTimeout(2500, TimeUnit.MILLISECONDS)
-                    .readTimeout(8, TimeUnit.SECONDS)
-                    .writeTimeout(8, TimeUnit.SECONDS)
+                    .readTimeout(12, TimeUnit.SECONDS)
+                    .writeTimeout(15, TimeUnit.SECONDS)
                     .addInterceptor(failoverInterceptor)
                     .retryOnConnectionFailure(true)
                     .build();
@@ -396,6 +396,51 @@ public class ApiClient {
 
     public static ApiService getApiService(Context context) {
         return getClient(context).create(ApiService.class);
+    }
+
+    public static OkHttpClient getHttpClient(Context context) {
+        return (OkHttpClient) getClient(context).callFactory();
+    }
+
+    public static String getServerRootUrl(Context context) {
+        String base = activeBaseUrl != null && !activeBaseUrl.isEmpty() ? activeBaseUrl : getBaseUrl(context);
+        if (base.endsWith("/api/")) {
+            return base.substring(0, base.length() - 5);
+        }
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        return base;
+    }
+
+    public static String resolveImageUrl(Context context, String rawUrl) {
+        if (rawUrl == null) return "";
+        String clean = rawUrl.trim();
+        if (clean.isEmpty()) return "";
+        String root = getServerRootUrl(context);
+        if (clean.startsWith("/")) {
+            return root + clean;
+        }
+        if (clean.startsWith("images/") || clean.startsWith("uploads/")) {
+            return root + "/" + clean;
+        }
+        HttpUrl parsed = HttpUrl.parse(clean);
+        if (parsed != null) {
+            String host = parsed.host();
+            if ("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "10.0.2.2".equals(host)) {
+                HttpUrl rootUrl = HttpUrl.parse(root);
+                if (rootUrl != null) {
+                    return parsed.newBuilder()
+                            .scheme(rootUrl.scheme())
+                            .host(rootUrl.host())
+                            .port(rootUrl.port())
+                            .build()
+                            .toString();
+                }
+            }
+            return clean;
+        }
+        return clean;
     }
 
     /**

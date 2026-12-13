@@ -71,11 +71,13 @@ public class FlowerDto {
         private String supplier_city;
         private double supply_price;
         private int supply_capacity;
+        private String image_url;
 
         public int getSupplierId() { return supplier_id; }
         public String getSupplierName() { return supplier_name != null && !supplier_name.trim().isEmpty() ? supplier_name.trim() : "Petalio Partner Farm"; }
         public String getSupplierCity() { return supplier_city != null && !supplier_city.trim().isEmpty() ? supplier_city.trim() : "Sri Lanka"; }
         public double getSupplyPrice() { return supply_price; }
         public int getSupplyCapacity() { return supply_capacity; }
+        public String getImageUrl() { return image_url != null ? image_url : ""; }
     }
 }

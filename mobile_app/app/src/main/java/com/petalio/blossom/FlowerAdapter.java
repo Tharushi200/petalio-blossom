@@ -387,7 +387,8 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
         FlowerImageHelper.loadFlowerImage(
                 holder.ivFlowerImage,
                 context,
-                FlowerImageHelper.getDrawableForFlower(flower.name),
+                flower.imageUrl,
+                flower.name,
                 200,
                 175,
                 isRose,
@@ -436,6 +437,7 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
                 intent.putExtra("FLOWER_SUPPLIER_ID", detailSupId);
                 intent.putExtra("FLOWER_SUPPLIER_NAME", detailSupName);
                 intent.putExtra("FLOWER_SUPPLIER_CITY", flower.supplierCity);
+                intent.putExtra("FLOWER_IMAGE_URL", flower.imageUrl);
 
                 if (context instanceof Activity) {
                     ActivityOptionsCompat options = ActivityOptionsCompat.makeSceneTransitionAnimation(
@@ -480,7 +482,7 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
                                 flower.category,
                                 flower.price,
                                 1,
-                                flower.name.toLowerCase(),
+                                (flower.imageUrl != null && !flower.imageUrl.isEmpty()) ? flower.imageUrl : flower.name.toLowerCase(),
                                 flower.available,
                                 cartSupId,
                                 cartSupName
