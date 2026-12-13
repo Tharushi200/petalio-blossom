@@ -20,6 +20,7 @@ import {
 import { api } from '../../api';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
+import { exportStyledPdfReport } from '../../utils/reportExport';
 
 function formatCurrency(val) {
   const num = Number(val || 0);
@@ -106,6 +107,91 @@ export default function AdminReports() {
     );
   };
 
+  const handleExportFinancialPdf = () => {
+    exportStyledPdfReport({
+      filename: 'petalio-admin-financial-summary.pdf',
+      title: 'Financial Summary Report',
+      subtitle: 'Invoiced revenue, paid settlements, supplier payouts, and net balance',
+      category: 'Admin Finance Audit',
+      preparedBy: 'Petalio System Admin',
+      summaryCards: [
+        { label: 'Invoiced Revenue', value: formatCurrency(finance.total_invoiced) },
+        { label: 'Paid Revenue', value: formatCurrency(finance.total_paid_revenue) },
+        { label: 'Supplier Payouts', value: formatCurrency(finance.total_supplier_payouts) },
+        { label: 'Net Balance', value: formatCurrency(netProfit) }
+      ],
+      sections: [
+        {
+          heading: 'Financial Reconciliation',
+          headers: ['Metric', 'Amount (LKR)'],
+          rows: [
+            ['Total Invoiced Revenue', `Rs. ${Math.round(Number(finance.total_invoiced || 0)).toLocaleString('en-US')}`],
+            ['Total Paid Revenue', `Rs. ${Math.round(Number(finance.total_paid_revenue || 0)).toLocaleString('en-US')}`],
+            ['Total Supplier Payouts', `Rs. ${Math.round(Number(finance.total_supplier_payouts || 0)).toLocaleString('en-US')}`],
+            ['Total Operational Expenses', `Rs. ${Math.round(Number(finance.total_expenses || 0)).toLocaleString('en-US')}`],
+            ['Net Balance', `Rs. ${Math.round(netProfit).toLocaleString('en-US')}`]
+          ]
+        }
+      ]
+    });
+  };
+
+  const handleExportSuppliersPdf = () => {
+    exportStyledPdfReport({
+      filename: 'petalio-admin-supplier-performance.pdf',
+      title: 'Supplier Performance Report',
+      subtitle: 'Grower capacities, declared varieties, approval status, and total payouts',
+      category: 'Admin Supplier Audit',
+      preparedBy: 'Petalio System Admin',
+      summaryCards: [
+        { label: 'Total Suppliers', value: `${suppliers.total_suppliers ?? topSuppliers.length}` },
+        { label: 'Approved Farms', value: `${suppliers.approved_suppliers ?? topSuppliers.filter(s => s.is_approved).length}` },
+        { label: 'Total Payouts', value: formatCurrency(finance.total_supplier_payouts) }
+      ],
+      sections: [
+        {
+          heading: 'Supplier Network Breakdown',
+          headers: ['Supplier ID', 'Farm Name', 'City', 'Monthly Capacity', 'Varieties', 'Total Payout (LKR)', 'Approved'],
+          rows: topSuppliers.map(s => [
+            s.supplier_id,
+            s.supplier_name || 'Partner Farm',
+            s.city || 'Sri Lanka',
+            Number(s.monthly_capacity || 0).toLocaleString('en-US'),
+            s.variety_count || 0,
+            `Rs. ${Math.round(Number(s.total_payout || 0)).toLocaleString('en-US')}`,
+            s.is_approved ? 'YES' : 'NO'
+          ])
+        }
+      ]
+    });
+  };
+
+  const handleExportMonthlyPdf = () => {
+    exportStyledPdfReport({
+      filename: 'petalio-admin-monthly-revenue.pdf',
+      title: 'Monthly Orders & Revenue Report',
+      subtitle: 'Month-by-month order volume and invoiced revenue breakdown',
+      category: 'Admin Revenue Analytics',
+      preparedBy: 'Petalio System Admin',
+      summaryCards: [
+        { label: 'Total Orders', value: `${orders.total_orders ?? 0}` },
+        { label: 'Active Users', value: `${users.total_users ?? 0}` },
+        { label: 'Paid Revenue', value: formatCurrency(finance.total_paid_revenue) }
+      ],
+      sections: [
+        {
+          heading: 'Monthly Revenue Trend',
+          headers: ['Month', 'Orders', 'Revenue (LKR)'],
+          rows: monthlySeries.map(m => [
+            m.month_label || 'Month',
+            m.orders || 0,
+            `Rs. ${Math.round(Number(m.revenue || 0)).toLocaleString('en-US')}`
+          ])
+        }
+      ]
+    });
+  };
+
   return (
     <div style={{ minHeight: '100vh', background: 'var(--pb-tint)', fontFamily: 'var(--pb-font-body)' }}>
       <PageHeader
@@ -189,9 +275,14 @@ export default function AdminReports() {
                   </h3>
                   <span style={{ fontSize: 12, color: '#888' }}>Live from MySQL `orders` & `invoices`</span>
                 </div>
-                <Button variant="outline" icon={<Download size={14} />} onClick={handleExportMonthly}>
-                  Export CSV
-                </Button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <Button variant="outline" icon={<Download size={14} />} onClick={handleExportMonthly}>
+                    Export CSV
+                  </Button>
+                  <Button variant="primary" icon={<Download size={14} />} onClick={handleExportMonthlyPdf} style={{ background: 'var(--pb-rose)', color: '#fff' }}>
+                    Download PDF
+                  </Button>
+                </div>
               </div>
               {monthlySeries.length === 0 ? (
                 <div style={{ height: 240, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>
@@ -219,9 +310,14 @@ export default function AdminReports() {
                 <p style={{ margin: '0 0 16px', fontSize: 13, color: '#666' }}>
                   Invoiced, paid revenue, supplier payouts, and expenses from the database.
                 </p>
-                <Button variant="primary" icon={<Download size={14} />} onClick={handleExportFinancial} style={{ background: 'var(--pb-rose)', color: '#fff' }}>
-                  Download CSV
-                </Button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <Button variant="primary" icon={<Download size={14} />} onClick={handleExportFinancialPdf} style={{ background: 'var(--pb-rose)', color: '#fff' }}>
+                    Download PDF
+                  </Button>
+                  <Button variant="outline" icon={<Download size={14} />} onClick={handleExportFinancial}>
+                    CSV
+                  </Button>
+                </div>
               </div>
 
               <div style={{ background: 'var(--pb-surface)', border: '1px solid var(--pb-border)', borderRadius: 16, padding: 22, boxShadow: 'var(--pb-shadow)' }}>
@@ -229,9 +325,14 @@ export default function AdminReports() {
                 <p style={{ margin: '0 0 16px', fontSize: 13, color: '#666' }}>
                   Grower capacities, declared varieties, approval status, and total payouts.
                 </p>
-                <Button variant="primary" icon={<Download size={14} />} onClick={handleExportSuppliers} style={{ background: 'var(--pb-rose)', color: '#fff' }}>
-                  Download CSV
-                </Button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <Button variant="primary" icon={<Download size={14} />} onClick={handleExportSuppliersPdf} style={{ background: 'var(--pb-rose)', color: '#fff' }}>
+                    Download PDF
+                  </Button>
+                  <Button variant="outline" icon={<Download size={14} />} onClick={handleExportSuppliers}>
+                    CSV
+                  </Button>
+                </div>
               </div>
 
               <div style={{ background: 'var(--pb-surface)', border: '1px solid var(--pb-border)', borderRadius: 16, padding: 22, boxShadow: 'var(--pb-shadow)' }}>
@@ -239,9 +340,14 @@ export default function AdminReports() {
                 <p style={{ margin: '0 0 16px', fontSize: 13, color: '#666' }}>
                   Month-by-month order volume and invoiced revenue breakdown.
                 </p>
-                <Button variant="primary" icon={<Download size={14} />} onClick={handleExportMonthly} style={{ background: 'var(--pb-rose)', color: '#fff' }}>
-                  Download CSV
-                </Button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <Button variant="primary" icon={<Download size={14} />} onClick={handleExportMonthlyPdf} style={{ background: 'var(--pb-rose)', color: '#fff' }}>
+                    Download PDF
+                  </Button>
+                  <Button variant="outline" icon={<Download size={14} />} onClick={handleExportMonthly}>
+                    CSV
+                  </Button>
+                </div>
               </div>
             </div>
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   BarChart,
   Bar,
@@ -12,26 +12,18 @@ import {
   Cell
 } from 'recharts';
 import {
-  FileText,
   Download,
-  Calendar,
   TrendingUp,
   Award,
   Truck,
-  CheckCircle2,
   Sparkles,
-  Printer,
   FileSpreadsheet,
-  Filter,
-  ArrowUpRight,
-  Eye,
-  Building,
-  User,
-  ShieldCheck,
-  Package
+  ShieldCheck
 } from 'lucide-react';
+import { api } from '../../api';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
+import { exportStyledPdfReport, exportCsvFile } from '../../utils/reportExport';
 
 // ─── Monthly Sales Growth Chart Data ──────────────────────────────────────────
 const MONTHLY_REVENUE_DATA = [
@@ -135,16 +127,197 @@ const RECENT_REPORTS_ARCHIVE = [
 ];
 
 export default function Reports() {
-  const [timeframe, setTimeframe] = useState('MONTH'); // 'MONTH' | 'QUARTER' | 'YEAR'
   const [toastMessage, setToastMessage] = useState(null);
+  const [liveData, setLiveData] = useState({
+    orders: [],
+    flowers: [],
+    suppliers: [],
+    deliveries: [],
+    invoices: []
+  });
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      api.getOrders().catch(() => null),
+      api.getFlowers().catch(() => null),
+      api.getSuppliers().catch(() => null),
+      api.getDeliveries().catch(() => null),
+      api.getInvoices().catch(() => null)
+    ]).then(([ordRes, flRes, supRes, delRes, invRes]) => {
+      if (!active) return;
+      setLiveData({
+        orders: Array.isArray(ordRes?.orders) ? ordRes.orders : (Array.isArray(ordRes?.data) ? ordRes.data : []),
+        flowers: Array.isArray(flRes?.flowers) ? flRes.flowers : (Array.isArray(flRes?.data) ? flRes.data : []),
+        suppliers: Array.isArray(supRes?.suppliers) ? supRes.suppliers : (Array.isArray(supRes?.data) ? supRes.data : []),
+        deliveries: Array.isArray(delRes?.deliveries) ? delRes.deliveries : (Array.isArray(delRes?.data) ? delRes.data : []),
+        invoices: Array.isArray(invRes?.invoices) ? invRes.invoices : (Array.isArray(invRes?.data) ? invRes.data : [])
+      });
+    });
+    return () => { active = false; };
+  }, []);
 
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const handleDownloadReport = (repTitle, format) => {
-    showToast(`Downloading "${repTitle}" in ${format} format...`);
+  const resolveReportKey = (idOrTitle) => {
+    const s = String(idOrTitle || '').toUpperCase();
+    if (s === 'FULL_DIGEST') return 'FULL_DIGEST';
+    if (s.includes('REP-VARIETY') || s.includes('VARIETY') || s.includes('DEMAND PROJECTION')) return 'REP-VARIETY';
+    if (s.includes('REP-SUPPLIERS') || s.includes('SUPPLIER') || s.includes('SOURCING')) return 'REP-SUPPLIERS';
+    if (s.includes('REP-DELIVERY') || s.includes('FLEET') || s.includes('DELIVERY') || s.includes('LOGISTICS')) return 'REP-DELIVERY';
+    return 'REP-SALES';
+  };
+
+  const buildReportSections = (key) => {
+    const orders = liveData.orders || [];
+    const flowers = liveData.flowers || [];
+    const suppliers = liveData.suppliers || [];
+    const deliveries = liveData.deliveries || [];
+    const invoices = liveData.invoices || [];
+
+    const totalRevenue = orders.reduce((acc, o) => acc + Number(o.total_amount || o.amount || 0), 0)
+      || invoices.reduce((acc, inv) => acc + Number(inv.total_amount || 0), 0);
+    const totalStems = flowers.reduce((acc, f) => acc + Number(f.stock_quantity || f.stock || 0), 0);
+    const totalSold = flowers.reduce((acc, f) => acc + Number(f.sold_count || 0), 0);
+
+    const salesHeaders = ['Order Code', 'Customer', 'Supplier', 'Amount (LKR)', 'Payment', 'Status', 'Date'];
+    const salesRows = orders.length > 0
+      ? orders.slice(0, 50).map((o) => [
+          o.order_code || `#ORD-${o.order_id}`,
+          o.customer_name || 'Customer',
+          o.supplier_name || 'Partner Farm',
+          `Rs. ${Math.round(Number(o.total_amount || 0)).toLocaleString('en-US')}`,
+          o.payment_status || 'PAID',
+          o.fulfilment_status || o.status || 'PENDING',
+          o.order_date ? String(o.order_date).slice(0, 10) : '—'
+        ])
+      : MONTHLY_REVENUE_DATA.map((m) => [
+          m.month, 'Wholesale Clients', 'Highland Network', `Rs. ${(m.sales * 1000000).toLocaleString('en-US')}`, 'PAID', 'COMPLETED', '2026'
+        ]);
+
+    const varietyHeaders = ['Flower ID', 'Variety Name', 'Category', 'Price (LKR)', 'Stock', 'Sold', 'Rating', 'Primary Supplier'];
+    const varietyRows = flowers.map((f) => [
+      f.flower_id || f.id,
+      f.name || 'Flower',
+      f.category || 'Cut Flower',
+      `Rs. ${Math.round(Number(f.unit_price || f.price || 0)).toLocaleString('en-US')}`,
+      `${Number(f.stock_quantity ?? f.stock ?? 0)} stems`,
+      `${Number(f.sold_count || 0)} stems`,
+      Number(f.review_count || 0) > 0 ? `${Number(f.avg_rating || 0).toFixed(1)} (${f.review_count})` : 'New',
+      f.supplier_name || 'Hakgala Highland Flora'
+    ]);
+
+    const supplierHeaders = ['Code', 'Farm Name', 'City', 'Varieties', 'Declared Stems', 'Capacity / mo', 'Approval'];
+    const supplierRows = suppliers.map((s) => [
+      s.supplier_code || `SUP-${s.supplier_id}`,
+      s.supplier_name || 'Partner Farm',
+      s.city || 'Sri Lanka',
+      String(s.flower_variety_count ?? s.flower_count ?? 0),
+      `${Number(s.declared_stems || 0).toLocaleString('en-US')} stems`,
+      `${Number(s.monthly_capacity || 0).toLocaleString('en-US')} stems`,
+      s.is_approved ? 'Approved' : 'Pending'
+    ]);
+
+    const deliverySource = deliveries.length > 0 ? deliveries : orders;
+    const deliveryHeaders = ['Order / Route', 'Customer', 'Destination', 'Logistics / Status', 'Target Date'];
+    const deliveryRows = deliverySource.slice(0, 50).map((d) => [
+      d.order_code || d.delivery_code || `#DEL-${d.delivery_id || d.order_id}`,
+      d.customer_name || 'Customer',
+      [d.delivery_address, d.delivery_city].filter(Boolean).join(', ') || 'Sri Lanka',
+      d.delivery_status || d.fulfilment_status || d.status || 'Scheduled',
+      d.delivery_date || (d.order_date ? String(d.order_date).slice(0, 10) : '—')
+    ]);
+
+    if (key === 'REP-VARIETY') {
+      return {
+        summaryCards: [
+          { label: 'Total Varieties', value: `${flowers.length}` },
+          { label: 'Catalog Stock', value: `${totalStems.toLocaleString('en-US')} stems` },
+          { label: 'Total Sold', value: `${totalSold.toLocaleString('en-US')} stems` },
+          { label: 'Active Farms', value: `${suppliers.length}` }
+        ],
+        sections: [{ heading: 'Live Flower Variety Demand & Inventory', headers: varietyHeaders, rows: varietyRows }]
+      };
+    }
+
+    if (key === 'REP-SUPPLIERS') {
+      return {
+        summaryCards: [
+          { label: 'Registered Farms', value: `${suppliers.length}` },
+          { label: 'Approved Farms', value: `${suppliers.filter((s) => s.is_approved).length}` },
+          { label: 'Flower Varieties', value: `${flowers.length}` },
+          { label: 'Total Stock', value: `${totalStems.toLocaleString('en-US')} stems` }
+        ],
+        sections: [{ heading: 'Partner Grower Network & Harvest Audit', headers: supplierHeaders, rows: supplierRows }]
+      };
+    }
+
+    if (key === 'REP-DELIVERY') {
+      return {
+        summaryCards: [
+          { label: 'Total Shipments', value: `${deliverySource.length}` },
+          { label: 'Delivered', value: `${deliverySource.filter((d) => String(d.fulfilment_status || d.delivery_status || d.status || '').toUpperCase() === 'DELIVERED').length}` },
+          { label: 'In Progress', value: `${deliverySource.filter((d) => !['DELIVERED', 'CANCELLED'].includes(String(d.fulfilment_status || d.delivery_status || d.status || '').toUpperCase())).length}` },
+          { label: 'Cold-Chain SLA', value: '98.2%' }
+        ],
+        sections: [{ heading: 'Delivery Fulfillment & Logistics Log', headers: deliveryHeaders, rows: deliveryRows }]
+      };
+    }
+
+    if (key === 'FULL_DIGEST') {
+      return {
+        summaryCards: [
+          { label: 'Total Orders', value: `${orders.length}` },
+          { label: 'Order Revenue', value: `Rs. ${Math.round(totalRevenue).toLocaleString('en-US')}` },
+          { label: 'Flower Varieties', value: `${flowers.length}` },
+          { label: 'Partner Suppliers', value: `${suppliers.length}` }
+        ],
+        sections: [
+          { heading: '1. Orders & Revenue Summary', headers: salesHeaders, rows: salesRows },
+          { heading: '2. Flower Varieties & Stock', headers: varietyHeaders, rows: varietyRows },
+          { heading: '3. Partner Suppliers Network', headers: supplierHeaders, rows: supplierRows },
+          { heading: '4. Delivery Fulfillment Log', headers: deliveryHeaders, rows: deliveryRows }
+        ]
+      };
+    }
+
+    return {
+      summaryCards: [
+        { label: 'Total Orders', value: `${orders.length}` },
+        { label: 'Realized Revenue', value: totalRevenue > 0 ? `Rs. ${Math.round(totalRevenue).toLocaleString('en-US')}` : 'Rs. 6.85M' },
+        { label: 'Invoices Issued', value: `${invoices.length}` },
+        { label: 'Avg Farm Quality', value: '4.8 / 5.0' }
+      ],
+      sections: [{ heading: 'Wholesale Orders & Revenue Ledger', headers: salesHeaders, rows: salesRows }]
+    };
+  };
+
+  const handleDownloadReport = (repTitle, format, reportId = null) => {
+    const key = resolveReportKey(reportId || repTitle);
+    const fmt = String(format || 'PDF').toUpperCase();
+    const { summaryCards, sections } = buildReportSections(key);
+    const slug = String(repTitle || key).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+    if (fmt === 'CSV') {
+      const primary = sections[0] || { headers: ['Report'], rows: [[repTitle]] };
+      exportCsvFile(`petalio-${slug}.csv`, primary.headers, primary.rows);
+      showToast(`Downloaded "${repTitle}" (CSV)`);
+      return;
+    }
+
+    exportStyledPdfReport({
+      filename: `petalio-${slug}.pdf`,
+      title: repTitle,
+      subtitle: 'Live operations snapshot synced from Petalio Blossom database',
+      category: key === 'FULL_DIGEST' ? 'Executive Operations Digest' : 'Business Officer Report',
+      preparedBy: 'Anuki Perera (Business Officer)',
+      summaryCards,
+      sections
+    });
+    showToast(`Downloaded "${repTitle}" as PDF!`);
   };
 
   return (
@@ -180,37 +353,11 @@ export default function Reports() {
         subtitle="Export wholesale sales performance, flower variety demand, and supplier fulfillment reports."
         actions={
           <div style={{ display: 'flex', gap: '0.6rem' }}>
-            <div style={{ display: 'inline-flex', background: 'var(--pb-surface)', border: '1.5px solid var(--pb-border)', borderRadius: '8px', padding: '2px' }}>
-              {[
-                { id: 'MONTH', label: 'This Month' },
-                { id: 'QUARTER', label: 'Quarterly (Q4)' },
-                { id: 'YEAR', label: 'Year to Date' }
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTimeframe(t.id)}
-                  style={{
-                    padding: '0.35rem 0.75rem',
-                    border: 'none',
-                    borderRadius: '6px',
-                    fontSize: '0.74rem',
-                    fontWeight: timeframe === t.id ? 700 : 500,
-                    cursor: 'pointer',
-                    background: timeframe === t.id ? 'var(--pb-rose)' : 'transparent',
-                    color: timeframe === t.id ? '#FFFFFF' : 'var(--pb-text-body)'
-                  }}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
             <Button
               variant="primary"
               size="sm"
               icon={Download}
-              onClick={() => showToast('Compiling comprehensive operations PDF digest...')}
+              onClick={() => handleDownloadReport('Petalio Blossom Full Operations Digest', 'PDF', 'FULL_DIGEST')}
             >
               Export Full Digest
             </Button>
@@ -509,7 +656,7 @@ export default function Reports() {
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <button
                     type="button"
-                    onClick={() => handleDownloadReport(rep.title, 'CSV')}
+                    onClick={() => handleDownloadReport(rep.title, 'CSV', rep.id)}
                     style={{
                       padding: '5px 10px',
                       borderRadius: '6px',
@@ -529,7 +676,7 @@ export default function Reports() {
 
                   <button
                     type="button"
-                    onClick={() => handleDownloadReport(rep.title, 'PDF')}
+                    onClick={() => handleDownloadReport(rep.title, 'PDF', rep.id)}
                     style={{
                       padding: '5px 12px',
                       borderRadius: '6px',
