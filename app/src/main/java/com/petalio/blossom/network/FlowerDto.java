@@ -29,6 +29,8 @@ public class FlowerDto {
     private String supplier_name;
     private String supplier_city;
     private String supplier_code;
+    private String approval_status;
+    private String rejection_reason;
     private List<FlowerReviewDto> reviews;
 
     public int getFlowerId() { return flower_id; }
@@ -60,6 +62,8 @@ public class FlowerDto {
     public String getSupplierName() { return supplier_name != null && !supplier_name.trim().isEmpty() ? supplier_name.trim() : "Petalio Partner Farm"; }
     public String getSupplierCity() { return supplier_city != null && !supplier_city.trim().isEmpty() ? supplier_city.trim() : "Sri Lanka"; }
     public String getSupplierCode() { return supplier_code != null ? supplier_code : ""; }
+    public String getApprovalStatus() { return approval_status != null && !approval_status.trim().isEmpty() ? approval_status.trim().toUpperCase() : "APPROVED"; }
+    public String getRejectionReason() { return rejection_reason != null ? rejection_reason : ""; }
 
     public List<FlowerReviewDto> getReviews() {
         return reviews != null ? reviews : Collections.emptyList();

@@ -354,7 +354,7 @@ public class SupplierNotificationsActivity extends AppCompatActivity {
             openSupplierMain(3); // Demand & Payments tab
         } else if ("FORECAST".equals(type)) {
             startActivity(new Intent(this, SupplierForecastsActivity.class));
-        } else if ("LOW_STOCK".equals(type)) {
+        } else if ("LOW_STOCK".equals(type) || "OUT_OF_STOCK".equals(type)) {
             openSupplierMain(2); // Stock tab
         } else {
             openSupplierMain(1); // Orders tab fallback

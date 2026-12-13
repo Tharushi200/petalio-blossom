@@ -86,13 +86,17 @@ public class SupplierDemandResponse {
         public int getStockQuantity() { return stockQuantity; }
         public int getReorderLevel() { return reorderLevel > 0 ? reorderLevel : 30; }
         public double getUnitPrice() { return unitPrice; }
+        public boolean isOutOfStock() {
+            return "OUT_OF_STOCK".equalsIgnoreCase(alertStatus) || stockQuantity <= 0;
+        }
         public boolean isNearReorder() {
             if ("NEAR_REORDER".equalsIgnoreCase(alertStatus)) return true;
-            if ("LOW_STOCK".equalsIgnoreCase(alertStatus)) return false;
+            if ("OUT_OF_STOCK".equalsIgnoreCase(alertStatus) || "LOW_STOCK".equalsIgnoreCase(alertStatus)) return false;
             return stockQuantity > getReorderLevel();
         }
         public String getAlertLabel() {
             if (alertLabel != null && !alertLabel.trim().isEmpty()) return alertLabel;
+            if (isOutOfStock()) return "Out of Stock";
             return isNearReorder() ? "Near Reorder" : "Low Stock";
         }
     }

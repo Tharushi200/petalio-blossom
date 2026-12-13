@@ -114,6 +114,7 @@ public class SupplierStockFragment extends Fragment {
     private void setupRecyclerView() {
         if (getContext() == null || rvStock == null) return;
         rvStock.setLayoutManager(new LinearLayoutManager(requireContext()));
+        rvStock.setHasFixedSize(false);
         adapter = new SupplierStockAdapter(flowerList);
         rvStock.setAdapter(adapter);
     }
@@ -192,6 +193,7 @@ public class SupplierStockFragment extends Fragment {
                                 if (bottomSaveStockBar != null) bottomSaveStockBar.setVisibility(View.GONE);
                             }
                             if (adapter != null) adapter.notifyDataSetChanged();
+                            if (rvStock != null) rvStock.requestLayout();
                         } else {
                             if (flowerList.isEmpty() && layoutEmpty != null) {
                                 layoutEmpty.setVisibility(View.VISIBLE);
@@ -609,7 +611,7 @@ public class SupplierStockFragment extends Fragment {
                         invalidQtyIds.remove(flower.getFlowerId());
                         holder.etQuantity.setError(null);
                         editedStockMap.put(flower.getFlowerId(), newQty);
-                        updateBadge(holder.tvBadge, newQty, flower.getReorderLevel());
+                        updateBadge(holder.tvBadge, flower, newQty);
                     } catch (NumberFormatException e) {
                         invalidQtyIds.add(flower.getFlowerId());
                         holder.etQuantity.setError("Invalid number");
@@ -658,7 +660,7 @@ public class SupplierStockFragment extends Fragment {
             };
             holder.etPrice.addTextChangedListener(holder.priceWatcher);
 
-            updateBadge(holder.tvBadge, currentQty, flower.getReorderLevel());
+            updateBadge(holder.tvBadge, flower, currentQty);
 
             FlowerImageHelper.loadFlowerImage(
                     holder.ivImage,
@@ -679,13 +681,35 @@ public class SupplierStockFragment extends Fragment {
         }
 
         private String formatCategoryLine(FlowerDto flower, double price) {
-            return flower.getCategory()
+            String base = flower.getCategory()
                     + " · Rs. " + String.format(Locale.US, "%,.0f", price) + " / stem"
                     + " · Reorder: " + flower.getReorderLevel();
+            String status = flower.getApprovalStatus();
+            if ("PENDING".equals(status)) {
+                return base + "\n⏳ Pending Officer Approval (hidden from customers)";
+            } else if ("REJECTED".equals(status)) {
+                String reason = flower.getRejectionReason();
+                return base + "\nDeclined" + (!reason.isEmpty() ? ": " + reason : " — edit or delete");
+            }
+            return base;
         }
 
-        private void updateBadge(TextView tvBadge, int qty, int reorderLevel) {
+        private void updateBadge(TextView tvBadge, FlowerDto flower, int qty) {
             if (tvBadge == null) return;
+            String approval = flower.getApprovalStatus();
+            if ("PENDING".equals(approval)) {
+                tvBadge.setText("Pending Approval");
+                tvBadge.setBackgroundResource(R.drawable.bg_badge_status);
+                tvBadge.setTextColor(ContextCompat.getColor(tvBadge.getContext(), R.color.badge_dispatched_text));
+                return;
+            }
+            if ("REJECTED".equals(approval)) {
+                tvBadge.setText("Declined");
+                tvBadge.setBackgroundResource(R.drawable.bg_badge_status);
+                tvBadge.setTextColor(ContextCompat.getColor(tvBadge.getContext(), R.color.badge_dispatched_text));
+                return;
+            }
+            int reorderLevel = flower.getReorderLevel();
             int threshold = Math.max(reorderLevel, 49);
             if (qty <= 0) {
                 tvBadge.setText("Out of Stock");
