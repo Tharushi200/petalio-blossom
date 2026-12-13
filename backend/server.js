@@ -84,6 +84,15 @@ async function initDatabaseTables() {
       await pool.query('ALTER TABLE supplier_flowers ADD COLUMN image_url TEXT NULL');
     } catch (_) { }
     try {
+      await pool.query("ALTER TABLE supplier_flowers ADD COLUMN approval_status VARCHAR(20) NOT NULL DEFAULT 'APPROVED'");
+    } catch (_) { }
+    try {
+      await pool.query("ALTER TABLE flowers ADD COLUMN approval_status VARCHAR(20) NOT NULL DEFAULT 'APPROVED'");
+    } catch (_) { }
+    try {
+      await pool.query('ALTER TABLE flowers ADD COLUMN rejection_reason VARCHAR(255) NULL');
+    } catch (_) { }
+    try {
       await pool.query('ALTER TABLE supplier_flowers ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP');
     } catch (_) { }
 
@@ -1849,37 +1858,43 @@ const getSupplierNotificationsFeed = async (rawSupplierId) => {
     });
   }
 
-  // 2. Low-Stock / Demand Alerts: scoped to flowers owned/declared by this supplier
+  // 2. Low-Stock / Out-of-Stock Alerts: scoped to supplier's own declared capacity (supplier_flowers) first, then catalog fallback
   const [lowStockRows] = await pool.query(`
     SELECT
       f.flower_id,
       f.name AS flower_name,
-      COALESCE(f.stock_quantity, i.stock_quantity, 0) AS stock_quantity,
+      COALESCE(sf.supply_capacity, f.stock_quantity, i.stock_quantity, 0) AS stock_quantity,
       COALESCE(i.reorder_level, 30) AS reorder_level,
-      COALESCE(i.last_restocked, f.created_at, '2026-12-01 00:00:00') AS alert_date
+      COALESCE(sf.updated_at, i.last_restocked, f.created_at, '2026-12-01 00:00:00') AS alert_date
     FROM flowers f
+    LEFT JOIN supplier_flowers sf
+      ON f.flower_id = sf.flower_id AND (sf.supplier_user_id = ? OR sf.supplier_id = ?)
     LEFT JOIN inventory i ON f.flower_id = i.flower_id
     WHERE ${flFilter.clause}
-      AND (COALESCE(f.stock_quantity, i.stock_quantity, 0) < 50
-        OR COALESCE(f.stock_quantity, i.stock_quantity, 0) <= COALESCE(i.reorder_level, 30))
-    ORDER BY COALESCE(f.stock_quantity, i.stock_quantity, 0) ASC
-  `, flFilter.params);
+      AND COALESCE(sf.supply_capacity, f.stock_quantity, i.stock_quantity, 0) <= GREATEST(COALESCE(i.reorder_level, 30), 49)
+    ORDER BY COALESCE(sf.supply_capacity, f.stock_quantity, i.stock_quantity, 0) ASC
+  `, [sid, sid, ...flFilter.params]);
 
   for (const ls of lowStockRows) {
+    const qty = Math.max(0, Number(ls.stock_quantity));
+    const reorder = Number(ls.reorder_level) || 30;
+    const isOut = qty <= 0;
     notifications.push({
       id: `stock-${ls.flower_id}`,
       type: 'LOW_STOCK',
       section: 'RECENT_ACTIVITY',
       is_dispatched: false,
-      badge: 'Low Stock',
-      title: `Low stock alert · ${ls.flower_name}`,
-      subtitle: `Stock: ${ls.stock_quantity} left · Reorder level: ${ls.reorder_level} stems`,
+      badge: isOut ? 'Out of Stock' : 'Low Stock',
+      title: isOut ? `Out of stock alert · ${ls.flower_name}` : `Low stock alert · ${ls.flower_name}`,
+      subtitle: isOut
+        ? `Out of stock (0 stems left) · Reorder level: ${reorder} stems`
+        : `Stock: ${qty} left · Reorder level: ${reorder} stems`,
       action_hint: 'Tap to restock inventory →',
       flower_id: ls.flower_id,
       flower_name: ls.flower_name,
-      stock_quantity: Number(ls.stock_quantity),
-      reorder_level: Number(ls.reorder_level),
-      status: 'Low Stock',
+      stock_quantity: qty,
+      reorder_level: reorder,
+      status: isOut ? 'Out of Stock' : 'Low Stock',
       created_at: ls.alert_date ? new Date(ls.alert_date).toISOString() : new Date('2026-12-01T00:00:00Z').toISOString()
     });
   }
@@ -1996,6 +2011,7 @@ app.get([
 
     const notifications = [];
     const seenIds = new Set();
+    const seenLowStockFlowerIds = new Set();
 
     // 1. Check MySQL notifications table (enriched with review & flower metadata for REVIEW alerts)
     let tableQuery = `
@@ -2062,11 +2078,16 @@ app.get([
         }
         const notifId = String(row.id || row.notification_id || `db-${Math.random()}`);
         seenIds.add(notifId);
+        if (typeUpper === 'LOW_STOCK' && row.flower_id) {
+          seenLowStockFlowerIds.add(Number(row.flower_id));
+        }
         const isRead = row.is_read === 1 || String(row.status || '').toUpperCase() === 'READ';
         let badgeLabel = 'Alert';
         let actionHint = 'Tap to review alert →';
         if (typeUpper === 'LOW_STOCK') {
-          badgeLabel = 'Low Stock';
+          badgeLabel = /out of stock/i.test(String(row.title || '') + ' ' + String(row.message || ''))
+            ? 'Out of Stock'
+            : 'Low Stock';
           actionHint = 'Tap to manage stock →';
         } else if (typeUpper === 'REVIEW') {
           badgeLabel = row.review_rating ? `${row.review_rating}★ Review` : 'Review';
@@ -2123,6 +2144,9 @@ app.get([
         const supplierFeed = await getSupplierNotificationsFeed(sid);
         const supItems = [];
         for (const item of supplierFeed) {
+          if (item.type === 'LOW_STOCK' && item.flower_id && seenLowStockFlowerIds.has(Number(item.flower_id))) {
+            continue;
+          }
           if (!seenIds.has(item.id)) {
             seenIds.add(item.id);
             supItems.push({
@@ -2215,8 +2239,9 @@ app.get([
 app.get('/api/flowers', async (req, res) => {
   try {
     const rawSup = req.query.supplier_id || req.query.user_id || req.query.supplierId;
+    const includePending = req.query.include_pending === 'true' || req.query.include_pending === '1';
     let scopedSupplierId = null;
-    let whereSql = '';
+    let whereSql = includePending ? '' : "WHERE UPPER(COALESCE(f.approval_status, 'APPROVED')) = 'APPROVED'";
     let queryParams = [];
     if (rawSup !== undefined && String(rawSup).trim() !== '') {
       const sid = await resolveSupplierIdFlexible(rawSup);
@@ -2238,6 +2263,8 @@ app.get('/api/flowers', async (req, res) => {
         f.unit_price,
         f.image_url,
         f.description,
+        COALESCE(f.approval_status, 'APPROVED') AS approval_status,
+        COALESCE(f.rejection_reason, '') AS rejection_reason,
         f.created_at,
         f.supplier_id,
         COALESCE(NULLIF(TRIM(s.supplier_name), ''), u_sup.name, 'Petalio Partner Farm') AS supplier_name,
@@ -2279,6 +2306,7 @@ app.get('/api/flowers', async (req, res) => {
           COALESCE(NULLIF(TRIM(s.city), ''), 'Sri Lanka') AS supplier_city,
           sf.supply_price,
           sf.supply_capacity,
+          COALESCE(sf.approval_status, 'APPROVED') AS sf_approval_status,
           COALESCE(NULLIF(sf.image_url, ''), f_img.image_url, '') AS effective_image_url,
           sf.image_url AS raw_sf_image_url
         FROM supplier_flowers sf
@@ -2300,6 +2328,7 @@ app.get('/api/flowers', async (req, res) => {
             supplier_city: r.supplier_city || 'Sri Lanka',
             supply_price: Number(r.supply_price) || 0,
             supply_capacity: Math.max(0, parseInt(r.supply_capacity, 10) || 0),
+            approval_status: r.sf_approval_status || 'APPROVED',
             image_url: r.effective_image_url || '',
             _raw_sf_img: r.raw_sf_image_url !== undefined ? r.raw_sf_image_url : null
           });
@@ -2322,6 +2351,7 @@ app.get('/api/flowers', async (req, res) => {
             supplier_city: f.supplier_city || 'Sri Lanka',
             supply_price: Number(f.unit_price) || 0,
             supply_capacity: st,
+            approval_status: f.approval_status || 'APPROVED',
             image_url: f.image_url || '',
             _raw_sf_img: null
           });
@@ -2330,6 +2360,7 @@ app.get('/api/flowers', async (req, res) => {
       let resolvedPrice = Number(f.unit_price) || 0;
       let resolvedStock = st;
       let resolvedImageUrl = f.image_url || '';
+      let resolvedApprovalStatus = (f.approval_status || 'APPROVED').toUpperCase();
       if (scopedSupplierId && offerBySup.has(scopedSupplierId)) {
         const supOffer = offerBySup.get(scopedSupplierId);
         if (supOffer.supply_price > 0) {
@@ -2338,6 +2369,9 @@ app.get('/api/flowers', async (req, res) => {
         resolvedStock = supOffer.supply_capacity;
         if (supOffer._raw_sf_img !== null && supOffer._raw_sf_img !== undefined) {
           resolvedImageUrl = supOffer._raw_sf_img;
+        }
+        if (supOffer.approval_status && resolvedApprovalStatus === 'APPROVED') {
+          resolvedApprovalStatus = String(supOffer.approval_status).toUpperCase();
         }
       } else {
         const ownerOffer = f.supplier_id ? offerBySup.get(Number(f.supplier_id)) : null;
@@ -2350,10 +2384,12 @@ app.get('/api/flowers', async (req, res) => {
           }
         }
       }
-      const cleanOffers = Array.from(offerBySup.values()).map(({ _raw_sf_img, ...o }) => ({
-        ...o,
-        image_url: (o.image_url && String(o.image_url).trim() !== '') ? o.image_url : (f.image_url || '')
-      }));
+      const cleanOffers = Array.from(offerBySup.values())
+        .filter(o => scopedSupplierId || includePending || String(o.approval_status || 'APPROVED').toUpperCase() === 'APPROVED')
+        .map(({ _raw_sf_img, ...o }) => ({
+          ...o,
+          image_url: (o.image_url && String(o.image_url).trim() !== '') ? o.image_url : (f.image_url || '')
+        }));
       return {
         ...f,
         id: f.flower_id,
@@ -2369,6 +2405,8 @@ app.get('/api/flowers', async (req, res) => {
         review_count: Number(f.review_count) || 0,
         sold_count: Number(f.sold_count) || 0,
         image_url: resolvedImageUrl,
+        approval_status: resolvedApprovalStatus,
+        rejection_reason: f.rejection_reason || '',
         created_at: f.created_at || ''
       };
     });
@@ -2379,11 +2417,11 @@ app.get('/api/flowers', async (req, res) => {
   }
 });
 
-// Dynamic flower categories auto-synced from MySQL flowers table
+// Dynamic flower categories auto-synced from MySQL approved flowers
 app.get(['/api/categories', '/api/flowers/categories'], async (req, res) => {
   try {
     const [rows] = await pool.query(
-      "SELECT DISTINCT TRIM(category) AS category FROM flowers WHERE category IS NOT NULL AND TRIM(category) != '' ORDER BY category ASC"
+      "SELECT DISTINCT TRIM(category) AS category FROM flowers WHERE UPPER(COALESCE(approval_status, 'APPROVED')) = 'APPROVED' AND category IS NOT NULL AND TRIM(category) != '' ORDER BY category ASC"
     );
     const categories = rows.map(r => r.category).filter(Boolean);
     return res.json({
@@ -2397,12 +2435,148 @@ app.get(['/api/categories', '/api/flowers/categories'], async (req, res) => {
   }
 });
 
+// Get supplier-proposed flowers awaiting Officer / Admin approval (registered BEFORE /api/flowers/:id)
+app.get(['/api/flowers/pending', '/api/admin/flowers/pending'], async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        f.flower_id,
+        f.name,
+        f.category,
+        f.color,
+        f.unit_price,
+        f.stock_quantity,
+        f.image_url,
+        f.description,
+        f.created_at,
+        COALESCE(f.approval_status, 'PENDING') AS approval_status,
+        COALESCE(f.rejection_reason, '') AS rejection_reason,
+        COALESCE(f.supplier_id, sf.supplier_user_id, sf.supplier_id) AS supplier_id,
+        COALESCE(NULLIF(TRIM(s.supplier_name), ''), u.name, 'Partner Grower') AS supplier_name,
+        COALESCE(NULLIF(TRIM(s.city), ''), 'Sri Lanka') AS supplier_city,
+        COALESCE(sf.supply_price, f.unit_price, 0) AS supply_price,
+        COALESCE(sf.supply_capacity, f.stock_quantity, 0) AS supply_capacity,
+        COALESCE(NULLIF(sf.image_url, ''), f.image_url, '') AS effective_image_url
+      FROM flowers f
+      LEFT JOIN supplier_flowers sf ON sf.flower_id = f.flower_id
+      LEFT JOIN suppliers s ON s.supplier_id = COALESCE(f.supplier_id, sf.supplier_user_id, sf.supplier_id)
+      LEFT JOIN users u ON u.user_id = COALESCE(f.supplier_id, sf.supplier_user_id, sf.supplier_id)
+      WHERE UPPER(COALESCE(f.approval_status, 'APPROVED')) IN ('PENDING', 'REJECTED')
+      GROUP BY f.flower_id
+      ORDER BY FIELD(UPPER(COALESCE(f.approval_status, 'PENDING')), 'PENDING', 'REJECTED'), f.created_at DESC, f.flower_id DESC
+    `);
+
+    const formatted = rows.map(r => ({
+      ...r,
+      unit_price: Number(r.supply_price || r.unit_price || 0),
+      stock_quantity: Math.max(0, parseInt(r.supply_capacity !== undefined ? r.supply_capacity : r.stock_quantity, 10) || 0),
+      image_url: r.effective_image_url || r.image_url || '',
+      approval_status: String(r.approval_status || 'PENDING').toUpperCase()
+    }));
+
+    return res.json({
+      success: true,
+      count: formatted.length,
+      pending_count: formatted.filter(x => x.approval_status === 'PENDING').length,
+      pending_flowers: formatted
+    });
+  } catch (error) {
+    console.error('Get Pending Flowers Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load pending flower requests', error: error.message });
+  }
+});
+
+// Approve or Reject a supplier-proposed new flower variety (Officer & Admin Web Portal)
+async function handleFlowerApproval(req, res) {
+  const flowerId = parseInt(req.params.id, 10);
+  if (isNaN(flowerId) || flowerId <= 0) {
+    return res.status(400).json({ success: false, message: 'Invalid flower ID' });
+  }
+  const { action, name, category, unit_price, description, rejection_reason } = req.body || {};
+  const cleanAction = String(action || '').trim().toUpperCase();
+  if (!['APPROVE', 'APPROVED', 'REJECT', 'REJECTED', 'DECLINE'].includes(cleanAction)) {
+    return res.status(400).json({ success: false, message: 'Action must be APPROVE or REJECT' });
+  }
+  const nextStatus = (cleanAction === 'APPROVE' || cleanAction === 'APPROVED') ? 'APPROVED' : 'REJECTED';
+
+  try {
+    const [existing] = await pool.query('SELECT * FROM flowers WHERE flower_id = ? LIMIT 1', [flowerId]);
+    if (existing.length === 0) {
+      return res.status(404).json({ success: false, message: 'Flower request not found' });
+    }
+    const cur = existing[0];
+    const finalName = (name && String(name).trim()) ? String(name).trim() : cur.name;
+    const finalCat = (category && String(category).trim()) ? String(category).trim() : (cur.category || 'Seasonal');
+    const parsedPrice = unit_price !== undefined ? parseFloat(unit_price) : NaN;
+    const finalPrice = (!isNaN(parsedPrice) && parsedPrice > 0) ? parsedPrice : Number(cur.unit_price || 0);
+    const finalDesc = (description !== undefined && String(description).trim()) ? String(description).trim() : cur.description;
+    const finalReason = nextStatus === 'REJECTED'
+      ? ((rejection_reason && String(rejection_reason).trim()) || 'Did not meet catalogue standards')
+      : null;
+
+    await pool.query(
+      `UPDATE flowers
+       SET name = ?, category = ?, unit_price = ?, description = ?, approval_status = ?, rejection_reason = ?
+       WHERE flower_id = ?`,
+      [finalName, finalCat, finalPrice, finalDesc, nextStatus, finalReason, flowerId]
+    );
+    await pool.query(
+      'UPDATE supplier_flowers SET approval_status = ?, flower_name = ?, updated_at = CURRENT_TIMESTAMP WHERE flower_id = ?',
+      [nextStatus, finalName, flowerId]
+    );
+    if (nextStatus === 'APPROVED' && finalPrice > 0) {
+      await pool.query(
+        'UPDATE supplier_flowers SET supply_price = CASE WHEN supply_price <= 0 THEN ? ELSE supply_price END WHERE flower_id = ?',
+        [finalPrice, flowerId]
+      );
+    }
+
+    // Notify owning / requesting supplier
+    try {
+      const [supRows] = await pool.query(
+        'SELECT COALESCE(supplier_user_id, supplier_id) AS sid FROM supplier_flowers WHERE flower_id = ? LIMIT 1',
+        [flowerId]
+      );
+      const targetSid = supRows.length > 0 ? supRows[0].sid : cur.supplier_id;
+      if (targetSid && targetSid > 0) {
+        const title = nextStatus === 'APPROVED'
+          ? 'New Flower Variety Approved'
+          : 'New Flower Request Declined';
+        const msg = nextStatus === 'APPROVED'
+          ? `Your proposed variety "${finalName}" has been approved and is now live for customers!`
+          : `Your proposed variety "${finalName}" was declined (${finalReason}). You can edit or remove it in Stock.`;
+        await pool.query(
+          "INSERT INTO notifications (flower_id, user_id, role, title, message, type, status, is_read) VALUES (?, ?, 'SUPPLIER', ?, ?, 'SYSTEM', 'UNREAD', 0)",
+          [flowerId, targetSid, title, msg]
+        );
+      }
+    } catch (_) { }
+
+    return res.json({
+      success: true,
+      flower_id: flowerId,
+      name: finalName,
+      approval_status: nextStatus,
+      message: nextStatus === 'APPROVED'
+        ? `"${finalName}" approved and published to customer catalogue!`
+        : `"${finalName}" marked as rejected.`
+    });
+  } catch (error) {
+    console.error('Flower Approval Error:', error);
+    return res.status(500).json({ success: false, message: error.message || 'Failed to update approval status' });
+  }
+}
+app.patch(['/api/flowers/:id/approval', '/api/admin/flowers/:id/approval'], handleFlowerApproval);
+app.put(['/api/flowers/:id/approval', '/api/admin/flowers/:id/approval'], handleFlowerApproval);
+
 // Get single flower detail + latest customer reviews
 app.get('/api/flowers/:id', async (req, res) => {
   try {
     const [rows] = await pool.query(`
       SELECT 
         f.*,
+        COALESCE(NULLIF(TRIM(s.supplier_name), ''), u_sup.name, 'Petalio Partner Farm') AS supplier_name,
+        COALESCE(NULLIF(TRIM(s.city), ''), 'Sri Lanka') AS supplier_city,
         COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock_quantity,
         COALESCE(f.stock_quantity, MAX(i.stock_quantity), 0) AS stock,
         COALESCE(MAX(i.reorder_level), 30) AS reorder_level,
@@ -2446,7 +2620,7 @@ app.get('/api/flowers/:id', async (req, res) => {
       LEFT JOIN customers c ON rr.customer_id = c.customer_id
       WHERE rr.flower_id = ?
       ORDER BY rr.review_date DESC, rr.review_id DESC
-      LIMIT 30
+      LIMIT 100
     `, [req.params.id]);
 
     const flRow = rows[0];
@@ -2478,6 +2652,16 @@ app.get('/api/flowers/:id', async (req, res) => {
     } catch (_) { }
 
     const st = Math.max(0, parseInt(flRow.stock !== undefined ? flRow.stock : flRow.stock_quantity, 10) || 0);
+    if (flRow.supplier_id && !sfOfferRows.some(o => Number(o.supplier_id) === Number(flRow.supplier_id))) {
+      sfOfferRows.push({
+        supplier_id: Number(flRow.supplier_id),
+        supplier_name: flRow.supplier_name || 'Petalio Partner Farm',
+        supplier_city: flRow.supplier_city || 'Sri Lanka',
+        supply_price: Number(flRow.unit_price) || 0,
+        supply_capacity: st,
+        image_url: flRow.image_url || ''
+      });
+    }
     const preferredOffer = sfOfferRows.find(o => flRow.supplier_id && Number(o.supplier_id) === Number(flRow.supplier_id))
       || (sfOfferRows.length === 1 ? sfOfferRows[0] : null);
     const resolvedDetailImg = (preferredOffer && preferredOffer.image_url) ? preferredOffer.image_url : (flRow.image_url || '');
@@ -2499,6 +2683,8 @@ app.get('/api/flowers/:id', async (req, res) => {
         review_count: Number(flRow.review_count) || 0,
         sold_count: Number(flRow.sold_count) || 0,
         image_url: resolvedDetailImg,
+        approval_status: flRow.approval_status || 'APPROVED',
+        rejection_reason: flRow.rejection_reason || '',
         created_at: flRow.created_at || '',
         reviews: reviewRows
       },
@@ -3019,6 +3205,38 @@ app.post('/api/orders', async (req, res) => {
             'UPDATE supplier_flowers SET supply_capacity = GREATEST(0, COALESCE(supply_capacity, 0) - ?), updated_at = CURRENT_TIMESTAMP WHERE flower_id = ? AND (supplier_id = ? OR supplier_user_id = ?)',
             [vi.qty, vi.flower_id, grp.supplier_id, grp.supplier_id]
           );
+          const [sfSumRows] = await conn.query(
+            'SELECT COUNT(*) AS cnt, COALESCE(SUM(COALESCE(supply_capacity, 0)), 0) AS tot FROM supplier_flowers WHERE flower_id = ?',
+            [vi.flower_id]
+          );
+          if ((sfSumRows[0]?.cnt || 0) > 0) {
+            const exactTotal = Math.max(0, parseInt(sfSumRows[0].tot, 10) || 0);
+            await conn.query('UPDATE flowers SET stock_quantity = ?, stock = ? WHERE flower_id = ?', [exactTotal, exactTotal, vi.flower_id]);
+            await conn.query('UPDATE inventory SET stock_quantity = ?, last_restocked = CURRENT_TIMESTAMP WHERE flower_id = ?', [exactTotal, vi.flower_id]);
+          }
+        } catch (_) { }
+
+        // Check supplier's remaining stock and notify if out-of-stock or low-stock
+        try {
+          let supRemainingQty = null;
+          let flAlertName = vi.name || vi.flower_name || 'Flower';
+          const [sfCheck] = await conn.query(
+            'SELECT supply_capacity, flower_name FROM supplier_flowers WHERE flower_id = ? AND (supplier_id = ? OR supplier_user_id = ?) LIMIT 1',
+            [vi.flower_id, grp.supplier_id, grp.supplier_id]
+          );
+          if (sfCheck.length > 0 && sfCheck[0].supply_capacity !== null && sfCheck[0].supply_capacity !== undefined) {
+            supRemainingQty = Math.max(0, parseInt(sfCheck[0].supply_capacity, 10) || 0);
+            if (sfCheck[0].flower_name) flAlertName = sfCheck[0].flower_name;
+          } else {
+            const [flRem] = await conn.query('SELECT name, COALESCE(stock_quantity, stock, 0) AS qty FROM flowers WHERE flower_id = ? LIMIT 1', [vi.flower_id]);
+            if (flRem.length > 0) {
+              if (flRem[0].name) flAlertName = flRem[0].name;
+              supRemainingQty = Math.max(0, parseInt(flRem[0].qty, 10) || 0);
+            }
+          }
+          if (supRemainingQty !== null) {
+            await notifySupplierLowStockIfNeeded(conn, grp.supplier_id, vi.flower_id, flAlertName, supRemainingQty, null);
+          }
         } catch (_) { }
       }
 
@@ -3591,6 +3809,71 @@ app.put(['/api/orders/:orderId/status', '/api/supplier/orders/:orderId/status'],
   }
 });
 
+// Create/refresh or clear persistent supplier notification when flower stock drops to out-of-stock (0) or low-stock (<= max(reorder_level, 49))
+async function notifySupplierLowStockIfNeeded(connOrPool, supplierId, flowerId, flowerName, qty, reorderLevel) {
+  try {
+    const sid = parseInt(supplierId, 10);
+    const fid = parseInt(flowerId, 10);
+    if (!sid || sid <= 0 || !fid || fid <= 0) return;
+
+    const cleanQty = Math.max(0, parseInt(qty, 10) || 0);
+    let reorder = Number(reorderLevel);
+    if (!Number.isFinite(reorder) || reorder <= 0) {
+      const [invRows] = await connOrPool.query(
+        'SELECT COALESCE(MAX(reorder_level), 30) AS r FROM inventory WHERE flower_id = ?',
+        [fid]
+      );
+      reorder = Number(invRows[0]?.r) || 30;
+    }
+    const lowThreshold = Math.max(reorder, 49);
+
+    if (cleanQty <= lowThreshold) {
+      const isOut = cleanQty <= 0;
+      const safeName = flowerName || 'Flower Variety';
+      const title = isOut ? `Out of Stock Alert · ${safeName}` : `Low Stock Alert · ${safeName}`;
+      const message = isOut
+        ? `${safeName} is now OUT OF STOCK (0 stems remaining). Please restock promptly to avoid missed orders.`
+        : `${safeName} stock dropped to ${cleanQty} stems (reorder level: ${reorder}). Please replenish stock.`;
+
+      const [existingUnread] = await connOrPool.query(
+        `SELECT COALESCE(notification_id, id) AS nid
+         FROM notifications
+         WHERE user_id = ? AND flower_id = ? AND UPPER(COALESCE(type, '')) = 'LOW_STOCK'
+           AND (COALESCE(is_read, 0) = 0 OR UPPER(COALESCE(status, '')) = 'UNREAD')
+         ORDER BY COALESCE(notification_id, id) DESC
+         LIMIT 1`,
+        [sid, fid]
+      );
+      if (existingUnread.length > 0 && existingUnread[0].nid) {
+        await connOrPool.query(
+          'UPDATE notifications SET title = ?, message = ?, is_read = 0, status = "UNREAD", created_at = CURRENT_TIMESTAMP WHERE notification_id = ? OR id = ?',
+          [title, message, existingUnread[0].nid, existingUnread[0].nid]
+        );
+      } else {
+        const [ins] = await connOrPool.query(
+          `INSERT INTO notifications (flower_id, user_id, role, title, message, type, status, is_read)
+           VALUES (?, ?, 'SUPPLIER', ?, ?, 'LOW_STOCK', 'UNREAD', 0)`,
+          [fid, sid, title, message]
+        );
+        if (ins && ins.insertId) {
+          await connOrPool.query('UPDATE notifications SET id = ? WHERE notification_id = ?', [ins.insertId, ins.insertId]).catch(() => { });
+        }
+      }
+    } else {
+      // Restocked comfortably above threshold: clear any prior unread LOW_STOCK alerts for this variety
+      await connOrPool.query(
+        `UPDATE notifications
+         SET is_read = 1, status = 'READ'
+         WHERE user_id = ? AND flower_id = ? AND UPPER(COALESCE(type, '')) = 'LOW_STOCK'
+           AND (COALESCE(is_read, 0) = 0 OR UPPER(COALESCE(status, '')) = 'UNREAD')`,
+        [sid, fid]
+      );
+    }
+  } catch (err) {
+    console.warn('Low stock notification helper warning:', err.message);
+  }
+}
+
 // Bulk update flower stock quantities (rejects negative counts, runs atomically, and syncs supplier_flowers when scoped by supplier_id)
 async function handleBulkStockUpdate(req, res) {
   const updates = req.body && req.body.updates ? req.body.updates : req.body;
@@ -3681,6 +3964,7 @@ async function handleBulkStockUpdate(req, res) {
         } else {
           await conn.query('INSERT INTO inventory (flower_id, stock_quantity, reorder_level) VALUES (?, ?, 30)', [flowerId, totalCatalogStock]);
         }
+        await notifySupplierLowStockIfNeeded(conn, supplierId, flowerId, flowerRow.name, stockQty, null);
         updatedCount++;
       } else {
         const [flRes] = await conn.query('UPDATE flowers SET stock_quantity = ? WHERE flower_id = ?', [stockQty, flowerId]);
@@ -3690,6 +3974,9 @@ async function handleBulkStockUpdate(req, res) {
             await conn.query('UPDATE inventory SET stock_quantity = ?, last_restocked = CURRENT_TIMESTAMP WHERE flower_id = ?', [stockQty, flowerId]);
           } else {
             await conn.query('INSERT INTO inventory (flower_id, stock_quantity, reorder_level) VALUES (?, ?, 30)', [flowerId, stockQty]);
+          }
+          if (flowerRow.supplier_id && Number(flowerRow.supplier_id) > 0) {
+            await notifySupplierLowStockIfNeeded(conn, flowerRow.supplier_id, flowerId, flowerRow.name, stockQty, null);
           }
           updatedCount++;
         }
@@ -3905,7 +4192,7 @@ app.post([
   '/api/suppliers/:userId/declared-flowers',
   '/api/supplier/declared-flowers/:userId'
 ], async (req, res) => {
-  const { supplier_id, user_id, email, flower_id, flower_name, supply_capacity, capacity: rawCapAlt, supply_price, image_url, image_base64, filename, remove_image } = req.body;
+  const { supplier_id, user_id, email, flower_id, flower_name, category, supply_capacity, capacity: rawCapAlt, supply_price, image_url, image_base64, filename, remove_image } = req.body;
   const identifier = req.params.userId || supplier_id || user_id || email || req.query.supplier_id || req.query.email;
   const userId = await resolveSupplierIdFlexible(identifier);
   if (!userId || userId <= 0) {
@@ -3919,6 +4206,7 @@ app.post([
 
   let resolvedFlowerId = flower_id ? parseInt(flower_id, 10) : null;
   let resolvedName = (flower_name || '').trim();
+  const cleanCategory = (category && String(category).trim()) ? String(category).trim() : 'Seasonal';
   if (!resolvedFlowerId && !resolvedName) {
     return res.status(400).json({ success: false, message: 'Flower variety name or ID is required' });
   }
@@ -3934,19 +4222,24 @@ app.post([
     const parsedPrice = parseFloat(supply_price);
     const fallbackPrice = (!isNaN(parsedPrice) && parsedPrice > 0) ? parsedPrice : 280.00;
     const initialImage = resolvedImage !== undefined ? resolvedImage : '';
+    let isBrandNewCatalogFlower = false;
+    let itemApprovalStatus = 'APPROVED';
 
     if (!resolvedFlowerId && resolvedName) {
       const [fRows] = await pool.query(
-        'SELECT flower_id, name FROM flowers WHERE LOWER(TRIM(name)) = LOWER(?) LIMIT 1',
+        'SELECT flower_id, name, COALESCE(approval_status, "APPROVED") AS approval_status FROM flowers WHERE LOWER(TRIM(name)) = LOWER(?) LIMIT 1',
         [resolvedName]
       );
       if (fRows.length > 0) {
         resolvedFlowerId = fRows[0].flower_id;
         resolvedName = fRows[0].name;
+        itemApprovalStatus = String(fRows[0].approval_status || 'APPROVED').toUpperCase();
       } else {
+        isBrandNewCatalogFlower = true;
+        itemApprovalStatus = 'PENDING';
         const [insF] = await pool.query(
-          'INSERT INTO flowers (name, category, unit_price, color, description, image_url, stock_quantity, stock, supplier_id) VALUES (?, ?, ?, "Multi", ?, ?, ?, ?, ?)',
-          [resolvedName, resolvedName, fallbackPrice, 'Freshly declared estate blossom', initialImage, parsedCapacity, parsedCapacity, userId]
+          'INSERT INTO flowers (name, category, unit_price, color, description, image_url, stock_quantity, stock, supplier_id, approval_status) VALUES (?, ?, ?, "Multi", ?, ?, ?, ?, ?, "PENDING")',
+          [resolvedName, cleanCategory, fallbackPrice, `Supplier-proposed ${resolvedName} blooms awaiting Officer approval`, initialImage, parsedCapacity, parsedCapacity, userId]
         );
         resolvedFlowerId = insF.insertId;
         await pool.query(
@@ -3955,8 +4248,11 @@ app.post([
         );
       }
     } else if (resolvedFlowerId && !resolvedName) {
-      const [fRows] = await pool.query('SELECT name FROM flowers WHERE flower_id = ? LIMIT 1', [resolvedFlowerId]);
-      if (fRows.length > 0) resolvedName = fRows[0].name;
+      const [fRows] = await pool.query('SELECT name, COALESCE(approval_status, "APPROVED") AS approval_status FROM flowers WHERE flower_id = ? LIMIT 1', [resolvedFlowerId]);
+      if (fRows.length > 0) {
+        resolvedName = fRows[0].name;
+        itemApprovalStatus = String(fRows[0].approval_status || 'APPROVED').toUpperCase();
+      }
     }
 
     const [existing] = await pool.query(
@@ -3968,7 +4264,7 @@ app.post([
       [resolvedFlowerId, userId]
     );
 
-    if (existing.length > 0 || ownerMatch.length > 0) {
+    if (!isBrandNewCatalogFlower && (existing.length > 0 || ownerMatch.length > 0)) {
       return res.status(409).json({
         success: false,
         code: 'ALREADY_DECLARED',
@@ -3977,8 +4273,8 @@ app.post([
     }
 
     await pool.query(
-      'INSERT INTO supplier_flowers (supplier_id, supplier_user_id, flower_id, flower_name, supply_price, supply_capacity, image_url) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [userId, userId, resolvedFlowerId, resolvedName, fallbackPrice, parsedCapacity, resolvedImage !== undefined ? resolvedImage : null]
+      'INSERT INTO supplier_flowers (supplier_id, supplier_user_id, flower_id, flower_name, supply_price, supply_capacity, image_url, approval_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [userId, userId, resolvedFlowerId, resolvedName, fallbackPrice, parsedCapacity, resolvedImage !== undefined ? resolvedImage : null, itemApprovalStatus]
     );
 
     await syncCatalogFlowerAfterSupplierChange(
@@ -3988,15 +4284,42 @@ app.post([
       resolvedImage
     );
 
+    // Notify Business Officer & Admin when a brand-new custom flower requires approval
+    if (isBrandNewCatalogFlower) {
+      try {
+        const [supInfo] = await pool.query(
+          `SELECT COALESCE(NULLIF(TRIM(s.supplier_name), ''), u.name, 'A Supplier') AS sname
+           FROM users u LEFT JOIN suppliers s ON s.supplier_id = u.user_id
+           WHERE u.user_id = ? LIMIT 1`,
+          [userId]
+        );
+        const sname = supInfo[0]?.sname || 'Partner Supplier';
+        const notifMsg = `${sname} submitted new flower "${resolvedName}" (${cleanCategory}, ${parsedCapacity} stems @ Rs. ${Math.round(fallbackPrice)}/stem) for approval.`;
+        await pool.query(
+          "INSERT INTO notifications (flower_id, user_id, role, title, message, type, status, is_read) VALUES (?, NULL, 'OFFICER', 'New Flower Approval Request', ?, 'SYSTEM', 'UNREAD', 0)",
+          [resolvedFlowerId, notifMsg]
+        );
+        await pool.query(
+          "INSERT INTO notifications (flower_id, user_id, role, title, message, type, status, is_read) VALUES (?, NULL, 'ADMIN', 'New Flower Approval Request', ?, 'SYSTEM', 'UNREAD', 0)",
+          [resolvedFlowerId, notifMsg]
+        );
+      } catch (_) { }
+    }
+
     return res.json({
       success: true,
-      message: `Successfully declared ${parsedCapacity} stems of ${resolvedName}`,
+      requires_approval: isBrandNewCatalogFlower,
+      approval_status: itemApprovalStatus,
+      message: isBrandNewCatalogFlower
+        ? `${resolvedName} submitted for Officer/Admin approval! Customers will see it once approved.`
+        : `Successfully declared ${parsedCapacity} stems of ${resolvedName}`,
       image_url: resolvedImage !== undefined ? resolvedImage : '',
       declared: {
         supplier_user_id: userId,
         flower_id: resolvedFlowerId,
         flower_name: resolvedName,
         supply_capacity: parsedCapacity,
+        approval_status: itemApprovalStatus,
         image_url: resolvedImage !== undefined ? resolvedImage : ''
       }
     });
@@ -4086,6 +4409,7 @@ app.put(['/api/suppliers/:userId/flowers/:flowerId', '/api/suppliers/flowers/:fl
     }
 
     await syncCatalogFlowerAfterSupplierChange(flowerId, userId, newPrice, resolvedImage);
+    await notifySupplierLowStockIfNeeded(pool, userId, flowerId, flRow.name, finalQty, null);
 
     return res.json({
       success: true,
@@ -4255,38 +4579,56 @@ app.get([
       spParams = [sid];
     }
 
+    const demandSid = (typeof rawSup !== 'undefined' && rawSup !== undefined && String(rawSup).trim() !== '')
+      ? await resolveSupplierIdFlexible(rawSup)
+      : null;
+
+    const sfJoinClause = (demandSid && demandSid > 0)
+      ? 'LEFT JOIN supplier_flowers sf ON f.flower_id = sf.flower_id AND (sf.supplier_user_id = ? OR sf.supplier_id = ?)'
+      : '';
+    const sfStockExpr = (demandSid && demandSid > 0)
+      ? 'COALESCE(sf.supply_capacity, f.stock_quantity, inv.stock_quantity, f.stock, 0)'
+      : 'COALESCE(f.stock_quantity, inv.stock_quantity, f.stock, 0)';
+    const sfPriceExpr = (demandSid && demandSid > 0)
+      ? 'COALESCE(sf.supply_price, f.unit_price, 0)'
+      : 'COALESCE(f.unit_price, 0)';
+    const alertQueryParams = (demandSid && demandSid > 0)
+      ? [demandSid, demandSid, ...flParams]
+      : flParams;
+
     const [inventoryAlerts] = await pool.query(`
       SELECT 
         f.flower_id, 
         f.name AS flower_name, 
         f.category, 
-        COALESCE(f.stock_quantity, inv.stock_quantity, f.stock, 0) AS stock_quantity, 
+        ${sfStockExpr} AS stock_quantity, 
         COALESCE(inv.reorder_level, 30) AS reorder_level,
-        COALESCE(f.unit_price, 0) AS unit_price
+        ${sfPriceExpr} AS unit_price
       FROM flowers f
+      ${sfJoinClause}
       LEFT JOIN (
         SELECT flower_id, MAX(stock_quantity) AS stock_quantity, MAX(reorder_level) AS reorder_level
         FROM inventory
         GROUP BY flower_id
       ) inv ON f.flower_id = inv.flower_id
       ${flWhere}
-      ORDER BY (COALESCE(f.stock_quantity, inv.stock_quantity, f.stock, 0) - COALESCE(inv.reorder_level, 30)) ASC,
-               COALESCE(f.stock_quantity, inv.stock_quantity, f.stock, 0) ASC
-    `, flParams);
+      ORDER BY (${sfStockExpr} - COALESCE(inv.reorder_level, 30)) ASC,
+               ${sfStockExpr} ASC
+    `, alertQueryParams);
 
-    // Critical low stock (<= 15 or <= reorder_level)
+    // Out-of-stock (0) or low stock (<= max(reorder_level, 49), matching Stock tab threshold)
     const criticalAlerts = inventoryAlerts
-      .filter(item => Number(item.stock_quantity) <= 15 || Number(item.stock_quantity) <= Number(item.reorder_level))
+      .filter(item => Number(item.stock_quantity) <= Math.max(Number(item.reorder_level), 49))
       .map(item => {
-        const stock = Number(item.stock_quantity);
+        const stock = Math.max(0, Number(item.stock_quantity));
         const reorder = Number(item.reorder_level);
-        const isDepleted = stock <= 15 || stock <= reorder;
+        const isOut = stock <= 0;
         return {
           ...item,
           stock_quantity: stock,
           reorder_level: reorder,
-          alert_status: isDepleted ? 'LOW_STOCK' : 'NEAR_REORDER',
-          alert_label: stock <= 15 ? 'Low Stock' : (isDepleted ? 'Low Stock' : 'Near Reorder')
+          alert_status: isOut ? 'OUT_OF_STOCK' : 'LOW_STOCK',
+          alert_label: isOut ? 'Out of Stock' : 'Low Stock'
         };
       });
 
@@ -4297,7 +4639,7 @@ app.get([
         .filter(item => {
           const stock = Number(item.stock_quantity);
           const reorder = Number(item.reorder_level);
-          return stock <= Math.max(reorder + 20, 50);
+          return stock <= Math.max(reorder + 20, 60);
         })
         .slice(0, 2)
         .map(item => ({
@@ -4376,7 +4718,7 @@ app.get([
         SELECT
           (100000 + sp.supplier_payment_id) AS supplier_payment_id,
           sp.place_order_id,
-          CONCAT('#PB-BATCH-', sp.place_order_id) AS order_code,
+          CONCAT('#PB-BATCH-', COALESCE(sp.place_order_id, sp.supplier_payment_id)) AS order_code,
           sp.amount,
           CONCAT('Rs. ', FORMAT(sp.amount, 0)) AS amount_formatted,
           CASE UPPER(COALESCE(sp.payment_method, 'BANK_TRANSFER'))
@@ -4737,11 +5079,13 @@ const getSupplierDashboardData = async (rawSupplierId) => {
   let batchSettlementTotal = 0;
   try {
     const [batchEarnRows] = await pool.query(
-      `SELECT COALESCE(SUM(amount), 0) AS batch_total FROM supplier_payments WHERE UPPER(COALESCE(status, '')) = 'COMPLETED' AND (supplier_id = ? OR supplier_id IN (SELECT supplier_id FROM suppliers WHERE user_id = ?))`,
-      [resolvedSupplierId, resolvedSupplierId]
+      `SELECT COALESCE(SUM(amount), 0) AS batch_total FROM supplier_payments WHERE UPPER(COALESCE(status, '')) = 'COMPLETED' AND supplier_id = ?`,
+      [resolvedSupplierId]
     );
     batchSettlementTotal = parseFloat(batchEarnRows[0]?.batch_total || 0);
-  } catch (_) { }
+  } catch (err) {
+    console.warn('Batch settlement payout query warning:', err.message);
+  }
   const totalPayouts = Math.max(0, deliveredOrdersTotal + batchSettlementTotal);
   const formattedPayouts = totalPayouts > 0
     ? 'Rs. ' + Math.round(totalPayouts).toLocaleString('en-US')
@@ -5782,13 +6126,14 @@ app.get('/api/suppliers', async (req, res) => {
         s.reg_payment_date,
         s.registered_date,
         COALESCE(sf_agg.declared_stems, 0) AS declared_stems,
-        COALESCE(sf_agg.flower_variety_count, 0) AS flower_variety_count,
-        COALESCE(fl_agg.flower_count, sf_agg.flower_variety_count, 0) AS flower_count
+        COALESCE(comb_agg.total_varieties, sf_agg.flower_variety_count, fl_agg.flower_count, 0) AS flower_variety_count,
+        COALESCE(comb_agg.total_varieties, fl_agg.flower_count, sf_agg.flower_variety_count, 0) AS flower_count
       FROM suppliers s
       JOIN users u ON s.supplier_id = u.user_id
       LEFT JOIN (
         SELECT supplier_id, COUNT(*) AS flower_count
         FROM flowers
+        WHERE UPPER(COALESCE(approval_status, 'APPROVED')) = 'APPROVED'
         GROUP BY supplier_id
       ) fl_agg ON fl_agg.supplier_id = s.supplier_id
       LEFT JOIN (
@@ -5798,6 +6143,19 @@ app.get('/api/suppliers', async (req, res) => {
         FROM supplier_flowers
         GROUP BY supplier_user_id
       ) sf_agg ON sf_agg.supplier_user_id = s.supplier_id
+      LEFT JOIN (
+        SELECT sid, COUNT(DISTINCT flower_id) AS total_varieties
+        FROM (
+          SELECT supplier_id AS sid, flower_id
+          FROM flowers
+          WHERE supplier_id IS NOT NULL AND UPPER(COALESCE(approval_status, 'APPROVED')) = 'APPROVED'
+          UNION
+          SELECT COALESCE(supplier_user_id, supplier_id) AS sid, flower_id
+          FROM supplier_flowers
+          WHERE COALESCE(supplier_user_id, supplier_id) IS NOT NULL
+        ) sup_union
+        GROUP BY sid
+      ) comb_agg ON comb_agg.sid = s.supplier_id
       WHERE UPPER(u.role) = 'SUPPLIER'
       ORDER BY s.supplier_id DESC
     `);
@@ -6424,6 +6782,9 @@ app.post('/api/forecasts/predict', async (req, res) => {
           supplier_name: fl.supplier_name,
           growth_rate: pred?.growthRate || mlRes.data?.growthRate || '',
           accuracy: pred?.accuracy || mlRes.data?.accuracy || 'N/A',
+          normalized_flower: pred?.normalized_flower || fl.name,
+          is_cold_start: Boolean(pred?.is_cold_start),
+          prediction_source: pred?.prediction_source || 'trained_model',
           forecastBreakdown: pred?.forecastBreakdown || []
         };
       });
