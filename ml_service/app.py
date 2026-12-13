@@ -77,20 +77,116 @@ FLOWER_MAPPING = {
 }
 
 
-def normalize_flower(name, available_flowers=None):
+CATEGORY_PROXY_CANDIDATES = {
+    'seasonal': ['Chrysanthemum', 'Sunflower', 'Freesia'],
+    'traditional': ['Chrysanthemum', 'Tuberose', 'Lily'],
+    'temple': ['Chrysanthemum', 'Tuberose', 'Lily'],
+    'tropical': ['Orchid', 'Bird of Paradise', 'Anthurium'],
+    'exotic': ['Orchid', 'Bird of Paradise', 'Peony'],
+    'foliage': ['Eucalyptus', "Baby's Breath", 'Lavender'],
+    'filler': ["Baby's Breath", 'Eucalyptus', 'Alstroemeria'],
+    'luxury': ['Peony', 'Hydrangea', 'Ranunculus'],
+    'wedding': ['Lily', 'Lisianthus', 'Hydrangea', 'Rose'],
+}
+
+TYPICAL_FLOWER_PRICES = {
+    'Gerbera': 200.0,
+    'Chrysanthemum': 240.0,
+    'Eucalyptus': 250.0,
+    'Tuberose': 265.0,
+    'Sunflower': 270.0,
+    'Alstroemeria': 280.0,
+    'Carnation': 300.0,
+    'Rose': 350.0,
+    'Orchid': 420.0,
+    'Freesia': 420.0,
+    'Lisianthus': 510.0,
+    'Tulip': 710.0,
+    'Bird of Paradise': 800.0,
+    'Lily': 830.0,
+    'Lavender': 975.0,
+    'Hydrangea': 1000.0,
+    'Ranunculus': 995.0,
+    "Baby's Breath": 1500.0,
+    'Peony': 1760.0,
+}
+
+
+def resolve_flower_with_cold_start(name, variety=None, price=None, available_flowers=None):
+    """Match a known trained flower class, or choose a category/price-tier proxy for unseen cold-start varieties."""
     avail = list(available_flowers) if available_flowers is not None else []
     if not name:
-        return avail[0] if avail else 'Rose'
+        fallback = avail[0] if avail else 'Rose'
+        return fallback, True, 'cold_start_proxy'
+
     raw = str(name).strip()
     n = raw.lower()
     for cls in avail:
         if cls.lower() == n or cls.lower() in n:
-            return cls
+            return cls, False, 'trained_model'
     for key, mapped in FLOWER_MAPPING.items():
-        if key in n:
-            if not avail or mapped in avail:
-                return mapped
-    return 'Rose' if ('Rose' in avail or not avail) else avail[0]
+        if key in n and (not avail or mapped in avail):
+            return mapped, False, 'trained_model'
+
+    # Brand-new unseen variety (0 orders retrained yet): pick closest category/price proxy instead of always Rose
+    v_low = str(variety or '').strip().lower()
+    for cat_key, candidates in CATEGORY_PROXY_CANDIDATES.items():
+        if cat_key in v_low:
+            for cand in candidates:
+                if cand in avail:
+                    return cand, True, 'cold_start_proxy'
+
+    if price is not None and avail:
+        try:
+            p_val = float(price)
+            priced_avail = [c for c in avail if c in TYPICAL_FLOWER_PRICES]
+            if priced_avail:
+                closest = min(priced_avail, key=lambda c: abs(TYPICAL_FLOWER_PRICES[c] - p_val))
+                return closest, True, 'cold_start_proxy'
+        except (TypeError, ValueError):
+            pass
+
+    fallback = 'Rose' if ('Rose' in avail or not avail) else avail[0]
+    return fallback, True, 'cold_start_proxy'
+
+
+def normalize_flower(name, available_flowers=None):
+    matched, _, _ = resolve_flower_with_cold_start(name, None, None, available_flowers)
+    return matched
+
+
+def preserve_flower_name(name, base_flowers):
+    """Keep brand-new DB flower names intact during /api/retrain instead of collapsing them to Rose."""
+    raw = " ".join(str(name or "").strip().split())
+    if not raw:
+        return "Rose"
+    low = raw.lower()
+    for b in (base_flowers or []):
+        if str(b).strip().lower() == low:
+            return str(b).strip()
+    for key, mapped in FLOWER_MAPPING.items():
+        if key in low and (not base_flowers or mapped in base_flowers):
+            return mapped
+    return raw.title()
+
+
+def infer_season_from_date(date_str):
+    try:
+        dt = datetime.strptime(str(date_str)[:10], "%Y-%m-%d")
+        m = dt.month
+        if m == 2:
+            return "Valentine's Day"
+        if m == 4:
+            return 'New Year'
+        if m == 5:
+            return 'Vesak & Poson'
+        if m in (6, 8):
+            return 'Wedding Season'
+        if m == 12:
+            return 'Christmas & Banquets'
+    except Exception:
+        pass
+    return 'Normal'
 
 
 def normalize_season(season):
@@ -171,7 +267,9 @@ def predict():
     avail_varieties = list(le_variety.classes_) if le_variety else ['Standard']
     avail_colors = list(le_color.classes_) if le_color else ['White']
 
-    clean_flower = normalize_flower(raw_flower, avail_flowers)
+    clean_flower, is_cold_start, prediction_source = resolve_flower_with_cold_start(
+        raw_flower, raw_variety, price_per_unit, avail_flowers
+    )
     clean_season = normalize_season(raw_season)
     if clean_season not in le_season.classes_:
         clean_season = 'Normal' if 'Normal' in le_season.classes_ else le_season.classes_[0]
@@ -251,6 +349,8 @@ def predict():
     return jsonify({
         "flower_type": raw_flower,
         "normalized_flower": clean_flower,
+        "is_cold_start": is_cold_start,
+        "prediction_source": prediction_source,
         "flower_variety": clean_variety,
         "flower_color": clean_color,
         "season_event": raw_season,
@@ -327,7 +427,9 @@ def predict_batch():
         raw_color = fl.get('flower_color', 'White')
         price_per_unit = float(fl.get('price_per_unit', 320.0))
 
-        clean_flower = normalize_flower(raw_flower, avail_flowers)
+        clean_flower, is_cold_start, prediction_source = resolve_flower_with_cold_start(
+            raw_flower, raw_variety, price_per_unit, avail_flowers
+        )
         clean_variety = normalize_variety(raw_variety, avail_varieties)
         clean_color = normalize_color(raw_color, avail_colors)
 
@@ -367,6 +469,9 @@ def predict_batch():
 
         results.append({
             "flower_id": fl.get('flower_id'),
+            "normalized_flower": clean_flower,
+            "is_cold_start": is_cold_start,
+            "prediction_source": prediction_source,
             "predicted_demand_quantity": total_demand,
             "recommended_stock": int(round(total_demand * 1.15)),
             "growthRate": growth_rate,
@@ -394,19 +499,29 @@ def retrain():
         payload = request.get_json(silent=True) or {}
         live_records = payload.get("records", [])
 
+        base_flowers = list(base_df["Flower_Type"].dropna().astype(str).unique()) if "Flower_Type" in base_df.columns else []
         added_count = 0
+        new_flower_classes = []
         if isinstance(live_records, list) and len(live_records) > 0:
             rows = []
+            seen_new = set()
+            base_low = {b.lower() for b in base_flowers}
             for r in live_records:
-                f_name = normalize_flower(r.get("flower_type", "Rose"))
+                f_name = preserve_flower_name(r.get("flower_type", "Rose"), base_flowers)
+                if f_name.lower() not in base_low and f_name not in seen_new:
+                    seen_new.add(f_name)
+                    new_flower_classes.append(f_name)
+                ord_date = r.get("order_date", datetime.now().strftime("%Y-%m-%d"))
+                raw_season = r.get("season_event")
+                resolved_season = normalize_season(raw_season) if raw_season else infer_season_from_date(ord_date)
                 rows.append({
-                    "Order_Date": r.get("order_date", datetime.now().strftime("%Y-%m-%d")),
+                    "Order_Date": ord_date,
                     "Flower_Type": f_name,
                     "Flower_Variety": r.get("flower_variety") or "Standard",
                     "Flower_Color": r.get("flower_color") or "White",
                     "Quantity_Ordered": max(1, int(r.get("quantity", 1))),
                     "Price_Per_Unit": float(r.get("unit_price", 320.0)),
-                    "Season_Event": normalize_season(r.get("season_event", "Normal")),
+                    "Season_Event": resolved_season,
                 })
             if rows:
                 live_df = pd.DataFrame(rows)
@@ -418,8 +533,10 @@ def retrain():
 
         return jsonify({
             "success": True,
-            "message": f"Model retrained successfully with {new_metrics['total_records']} records ({added_count} live DB orders).",
+            "message": f"Model retrained successfully with {new_metrics['total_records']} records ({added_count} live DB orders; {len(new_flower_classes)} new varieties learned).",
             "live_records_merged": added_count,
+            "new_flower_classes": new_flower_classes,
+            "available_flowers": new_metrics.get("available_flowers", []),
             "metrics": new_metrics
         })
     except Exception as e:
