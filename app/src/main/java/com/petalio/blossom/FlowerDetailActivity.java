@@ -2,8 +2,13 @@ package com.petalio.blossom;
 
 import android.app.DatePickerDialog;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -38,8 +43,10 @@ public class FlowerDetailActivity extends AppCompatActivity {
     private ImageView btnFavDetail;
     private ImageView tvDetailBigIcon;
     private TextView tvDetailRatingSocial;
-    private TextView tvDetailCategory, tvDetailPrice, tvDetailAvailable;
-    private TextView btnQtyMinus, btnQtyPlus, tvQtyValue;
+    private TextView tvDetailCategory, tvDetailStatusBadge, tvDetailPrice, tvDetailAvailable;
+    private TextView btnQtyMinus, btnQtyPlus;
+    private EditText tvQtyValue;
+    private boolean isUpdatingQtyText = false;
     private TextView btnQtyMinusBottom, btnQtyPlusBottom, tvQtyValueBottom;
     private ScrollView svFlowerDetail;
     private View cardReviewHighlight, cardRecentReviews, sectionRecentReviewsHeader;
@@ -93,6 +100,7 @@ public class FlowerDetailActivity extends AppCompatActivity {
         tvDetailBigIcon = findViewById(R.id.tvDetailBigIcon);
         tvDetailRatingSocial = findViewById(R.id.tvDetailRatingSocial);
         tvDetailCategory = findViewById(R.id.tvDetailCategory);
+        tvDetailStatusBadge = findViewById(R.id.tvDetailStatusBadge);
         tvDetailPrice = findViewById(R.id.tvDetailPrice);
         tvDetailAvailable = findViewById(R.id.tvDetailAvailable);
 
@@ -156,39 +164,44 @@ public class FlowerDetailActivity extends AppCompatActivity {
                             reviewCount = dto.getReviewCount();
                             flowerImageUrl = dto.getImageUrl() != null ? dto.getImageUrl() : "";
                             int resolvedStock = dto.getStockQuantity();
-                            if (!hasExplicitSupplierOffer || dto.getSupplierId() == supplierId) {
+
+                            List<FlowerDto.SupplierOfferDto> offers = dto.getSupplierOffers();
+                            if (offers != null && !offers.isEmpty()) {
+                                FlowerDto.SupplierOfferDto matchedOffer = null;
+                                if (supplierId > 0) {
+                                    for (FlowerDto.SupplierOfferDto offer : offers) {
+                                        if (offer.getSupplierId() == supplierId) {
+                                            matchedOffer = offer;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (matchedOffer == null && !hasExplicitSupplierOffer) {
+                                    matchedOffer = offers.get(0);
+                                }
+                                if (matchedOffer != null) {
+                                    if (matchedOffer.getSupplyPrice() > 0) {
+                                        unitPrice = (int) Math.round(matchedOffer.getSupplyPrice());
+                                    }
+                                    resolvedStock = Math.max(0, matchedOffer.getSupplyCapacity());
+                                    if (!matchedOffer.getImageUrl().isEmpty()) {
+                                        flowerImageUrl = matchedOffer.getImageUrl();
+                                    }
+                                    supplierId = matchedOffer.getSupplierId();
+                                    supplierName = matchedOffer.getSupplierName();
+                                    supplierCity = matchedOffer.getSupplierCity();
+                                } else if (intentAvailable >= 0) {
+                                    resolvedStock = intentAvailable;
+                                }
+                            } else if (!hasExplicitSupplierOffer || dto.getSupplierId() == supplierId) {
                                 unitPrice = (int) Math.round(dto.getUnitPrice());
                                 if (dto.getSupplierId() > 0) {
                                     supplierId = dto.getSupplierId();
                                     supplierName = dto.getSupplierName();
                                     supplierCity = dto.getSupplierCity();
                                 }
-                                for (FlowerDto.SupplierOfferDto offer : dto.getSupplierOffers()) {
-                                    if (offer.getSupplierId() == supplierId && !offer.getImageUrl().isEmpty()) {
-                                        flowerImageUrl = offer.getImageUrl();
-                                        break;
-                                    }
-                                }
-                            } else {
-                                if (intentAvailable >= 0) {
-                                    resolvedStock = intentAvailable;
-                                }
-                                for (FlowerDto.SupplierOfferDto offer : dto.getSupplierOffers()) {
-                                    if (offer.getSupplierId() == supplierId) {
-                                        if (offer.getSupplyPrice() > 0) {
-                                            unitPrice = (int) Math.round(offer.getSupplyPrice());
-                                        }
-                                        if (offer.getSupplyCapacity() > 0) {
-                                            resolvedStock = offer.getSupplyCapacity();
-                                        }
-                                        if (!offer.getImageUrl().isEmpty()) {
-                                            flowerImageUrl = offer.getImageUrl();
-                                        }
-                                        supplierName = offer.getSupplierName();
-                                        supplierCity = offer.getSupplierCity();
-                                        break;
-                                    }
-                                }
+                            } else if (intentAvailable >= 0) {
+                                resolvedStock = intentAvailable;
                             }
                             bindFlowerUi(dto.getName(), dto.getCategory(), unitPrice, resolvedStock, soldCount, avgRating, reviewCount);
                             bindCustomerReviews(response.body().getReviews(), reviewCount);
@@ -240,7 +253,7 @@ public class FlowerDetailActivity extends AppCompatActivity {
         }
 
         float density = getResources().getDisplayMetrics().density;
-        int displayLimit = Math.min(3, reviews.size());
+        int displayLimit = reviews.size();
 
         for (int i = 0; i < displayLimit; i++) {
             FlowerReviewDto rev = reviews.get(i);
@@ -349,6 +362,17 @@ public class FlowerDetailActivity extends AppCompatActivity {
 
         availableStock = Math.max(0, available);
         tvDetailPrice.setText("Rs. " + price + " / stem");
+        if (tvDetailStatusBadge != null) {
+            if (availableStock <= 0) {
+                tvDetailStatusBadge.setText("Out of Stock");
+                tvDetailStatusBadge.setBackgroundResource(R.drawable.bg_badge_status);
+                tvDetailStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.badge_dispatched_text));
+            } else {
+                tvDetailStatusBadge.setText("In Stock & Fresh");
+                tvDetailStatusBadge.setBackgroundResource(R.drawable.bg_badge_in_stock);
+                tvDetailStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.badge_in_stock_text));
+            }
+        }
         if (availableStock <= 0) {
             tvDetailAvailable.setText("Out of Stock");
             tvDetailAvailable.setTextColor(ContextCompat.getColor(this, R.color.badge_dispatched_text));
@@ -390,8 +414,20 @@ public class FlowerDetailActivity extends AppCompatActivity {
     }
 
     private void updateQuantityDisplay() {
+        updateQuantityDisplay(true);
+    }
+
+    private void updateQuantityDisplay(boolean syncInputText) {
         String qStr = String.valueOf(quantity);
-        if (tvQtyValue != null) tvQtyValue.setText(qStr);
+        if (tvQtyValue != null) {
+            tvQtyValue.setEnabled(availableStock > 0);
+            if (syncInputText && !qStr.equals(tvQtyValue.getText().toString())) {
+                isUpdatingQtyText = true;
+                tvQtyValue.setText(qStr);
+                tvQtyValue.setSelection(qStr.length());
+                isUpdatingQtyText = false;
+            }
+        }
         if (tvQtyValueBottom != null) tvQtyValueBottom.setText(qStr);
 
         int total = quantity * unitPrice;
@@ -480,6 +516,65 @@ public class FlowerDetailActivity extends AppCompatActivity {
             AnimationUtilsHelper.applyPressScale(btnQtyPlus);
             btnQtyPlus.setOnClickListener(v -> incrementQuantityWithinStock());
         }
+        if (tvQtyValue != null) {
+            tvQtyValue.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    if (isUpdatingQtyText) return;
+                    String raw = s != null ? s.toString().trim() : "";
+                    if (raw.isEmpty()) {
+                        quantity = 1;
+                        updateQuantityDisplay(false);
+                        return;
+                    }
+                    try {
+                        int parsed = Integer.parseInt(raw);
+                        if (parsed <= 0) {
+                            quantity = 1;
+                            updateQuantityDisplay(true);
+                            return;
+                        }
+                        if (availableStock > 0 && parsed > availableStock) {
+                            quantity = availableStock;
+                            updateQuantityDisplay(true);
+                            Toast.makeText(FlowerDetailActivity.this,
+                                    "Max available: " + availableStock + " stems", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        quantity = parsed;
+                        updateQuantityDisplay(false);
+                    } catch (NumberFormatException e) {
+                        quantity = 1;
+                        updateQuantityDisplay(true);
+                    }
+                }
+            });
+            tvQtyValue.setOnEditorActionListener((v, actionId, event) -> {
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    if (tvQtyValue.getText().toString().trim().isEmpty()) {
+                        quantity = 1;
+                    }
+                    updateQuantityDisplay(true);
+                    tvQtyValue.clearFocus();
+                    InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    if (imm != null) imm.hideSoftInputFromWindow(tvQtyValue.getWindowToken(), 0);
+                    return true;
+                }
+                return false;
+            });
+            tvQtyValue.setOnFocusChangeListener((v, hasFocus) -> {
+                if (!hasFocus && tvQtyValue.getText().toString().trim().isEmpty()) {
+                    quantity = 1;
+                    updateQuantityDisplay(true);
+                }
+            });
+        }
 
         // Sticky Bottom Stepper
         if (btnQtyMinusBottom != null) {
@@ -534,12 +629,16 @@ public class FlowerDetailActivity extends AppCompatActivity {
 
         // Add to Cart Action with strict stock ceiling enforcement
         btnAddToCartDetail.setOnClickListener(v -> {
+            if (tvQtyValue != null && tvQtyValue.getText().toString().trim().isEmpty()) {
+                quantity = 1;
+                updateQuantityDisplay(true);
+            }
             if (availableStock <= 0) {
                 Toast.makeText(this, flowerName + " is currently out of stock.", Toast.LENGTH_SHORT).show();
                 return;
             }
             CartManager cartManager = CartManager.getInstance(this);
-            int alreadyInCart = cartManager.getQuantityForFlower(flowerId);
+            int alreadyInCart = cartManager.getQuantityForFlower(flowerId, supplierId);
             if (alreadyInCart + quantity > availableStock) {
                 int remaining = Math.max(0, availableStock - alreadyInCart);
                 String msg = remaining == 0

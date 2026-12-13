@@ -172,8 +172,21 @@ public class CartManager {
     }
 
     public synchronized int getQuantityForFlower(int flowerId) {
+        int sum = 0;
         for (CartItem item : getItems()) {
             if (item.getFlowerId() == flowerId) {
+                sum += item.getQuantity();
+            }
+        }
+        return sum;
+    }
+
+    public synchronized int getQuantityForFlower(int flowerId, int supplierId) {
+        if (supplierId <= 0) {
+            return getQuantityForFlower(flowerId);
+        }
+        for (CartItem item : getItems()) {
+            if (item.getFlowerId() == flowerId && item.getSupplierId() == supplierId) {
                 return item.getQuantity();
             }
         }

@@ -188,12 +188,7 @@ public class BrowseFragment extends Fragment {
         }
         refreshWishlistStatesIfNeeded();
         fetchLiveFlowersFromBackend(false);
-        if (layoutSuppliersContainer != null && layoutSuppliersContainer.getChildCount() == 0) {
-            if (!cachedSuppliers.isEmpty()) {
-            populateSupplierStrip(cachedSuppliers);
-        }
         fetchSuppliersFromBackend();
-        }
         if (getActivity() instanceof CustomerMainActivity) {
             ((CustomerMainActivity) getActivity()).updateCartBadge();
         }
@@ -365,7 +360,7 @@ public class BrowseFragment extends Fragment {
 
     private void setupRecyclerView() {
         rvFlowerCatalogue.setLayoutManager(new GridLayoutManager(getContext(), 2));
-        rvFlowerCatalogue.setHasFixedSize(true);
+        rvFlowerCatalogue.setHasFixedSize(false);
         rvFlowerCatalogue.setItemViewCacheSize(12);
         flowerAdapter = new FlowerAdapter(requireContext(), new ArrayList<>());
         flowerAdapter.setCountListener(count -> {
@@ -406,9 +401,7 @@ public class BrowseFragment extends Fragment {
                     int offerPrice = offer.getSupplyPrice() > 0
                             ? (int) Math.round(offer.getSupplyPrice())
                             : (int) Math.round(dto.getUnitPrice());
-                    int offerStock = offer.getSupplyCapacity() > 0
-                            ? offer.getSupplyCapacity()
-                            : dto.getStockQuantity();
+                    int offerStock = Math.max(0, offer.getSupplyCapacity());
                     WishlistManager.FlowerItem item = new WishlistManager.FlowerItem(
                             dto.getFlowerId(),
                             dto.getName(),
@@ -429,25 +422,32 @@ public class BrowseFragment extends Fragment {
                     liveItems.add(item);
                 }
             } else {
+                FlowerDto.SupplierOfferDto onlyOffer = (offers != null && !offers.isEmpty()) ? offers.get(0) : null;
+                int singlePrice = (onlyOffer != null && onlyOffer.getSupplyPrice() > 0)
+                        ? (int) Math.round(onlyOffer.getSupplyPrice())
+                        : (int) Math.round(dto.getUnitPrice());
+                int singleStock = (onlyOffer != null)
+                        ? Math.max(0, onlyOffer.getSupplyCapacity())
+                        : Math.max(0, dto.getStockQuantity());
                 WishlistManager.FlowerItem item = new WishlistManager.FlowerItem(
                         dto.getFlowerId(),
                         dto.getName(),
                         dto.getCategory(),
-                        (int) Math.round(dto.getUnitPrice()),
-                        dto.getStockQuantity(),
+                        singlePrice,
+                        singleStock,
                         dto.getName().toLowerCase().replace(" ", "_"),
                         dto.getSoldCount(),
                         dto.getAvgRating(),
                         dto.getReviewCount(),
                         dto.getCreatedAt()
                 );
-                item.supplierId = dto.getSupplierId();
+                item.supplierId = onlyOffer != null && onlyOffer.getSupplierId() > 0 ? onlyOffer.getSupplierId() : dto.getSupplierId();
                 item.supplierIds = dto.getSupplierIds();
-                item.supplierName = dto.getSupplierName();
-                item.supplierCity = dto.getSupplierCity();
+                item.supplierName = onlyOffer != null ? onlyOffer.getSupplierName() : dto.getSupplierName();
+                item.supplierCity = onlyOffer != null ? onlyOffer.getSupplierCity() : dto.getSupplierCity();
                 String singleImg = (dto.getImageUrl() != null && !dto.getImageUrl().isEmpty())
                         ? dto.getImageUrl()
-                        : (offers != null && !offers.isEmpty() ? offers.get(0).getImageUrl() : "");
+                        : (onlyOffer != null ? onlyOffer.getImageUrl() : "");
                 item.imageUrl = singleImg != null ? singleImg : "";
                 liveItems.add(item);
             }
@@ -522,7 +522,7 @@ public class BrowseFragment extends Fragment {
                         applyFilters();
                         FlowerImageHelper.preloadFlowerImages(requireContext(), liveItems, 200, 175);
                     }
-                    if (categoryChipViews.size() <= 1) {
+                    if (changed || categoryChipViews.size() <= 1) {
                         loadCategories();
                     }
                 } else if (flowerAdapter != null && flowerAdapter.getMasterCount() == 0) {
@@ -842,6 +842,9 @@ public class BrowseFragment extends Fragment {
         if (!isAdded() || getContext() == null || flowerAdapter == null) return;
 
         flowerAdapter.applyFilter(currentSearchQuery, filterCategory, filterAvailability, filterMinPrice, filterMaxPrice, currentSubTab, selectedPriceOption, activeFilterSupplierId, activeFilterSupplierName);
+        if (rvFlowerCatalogue != null) {
+            rvFlowerCatalogue.requestLayout();
+        }
     }
 
     private void hideKeyboard() {

@@ -150,21 +150,26 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
 
-        <androidx.appcompat.widget.AppCompatButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnAddAllWishlistToCart"
             android:layout_width="match_parent"
             android:layout_height="50dp"
             android:background="@drawable/bg_primary_button"
-            android:drawablePadding="10dp"
             android:gravity="center"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
             android:stateListAnimator="@null"
             android:text="Add All Saved Flowers to Cart"
             android:textAllCaps="false"
             android:textColor="@color/text_white"
             android:textSize="15sp"
             android:textStyle="bold"
-            app:drawableStartCompat="@drawable/ic_nav_cart"
-            app:drawableTint="@color/text_white" />
+            app:backgroundTint="@null"
+            app:icon="@drawable/ic_nav_cart"
+            app:iconGravity="textStart"
+            app:iconPadding="10dp"
+            app:iconSize="20dp"
+            app:iconTint="@color/text_white" />
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -142,7 +142,7 @@ public class WishlistActivity extends AppCompatActivity {
                                                     && WishlistManager.isFavorite(WishlistActivity.this, dto.getFlowerId(), sid, dto.getName())) {
                                                 seenKeys.add(key);
                                                 int p = offer.getSupplyPrice() > 0 ? (int) Math.round(offer.getSupplyPrice()) : (int) Math.round(dto.getUnitPrice());
-                                                int s = offer.getSupplyCapacity() > 0 ? offer.getSupplyCapacity() : dto.getStockQuantity();
+                                                int s = Math.max(0, offer.getSupplyCapacity());
                                                 String img = !offer.getImageUrl().isEmpty() ? offer.getImageUrl() : (dto.getImageUrl() != null ? dto.getImageUrl() : "");
                                                 savedFlowers.add(new WishlistEntry(dto, sid, offer.getSupplierName(), offer.getSupplierCity(), p, s, img));
                                             }
@@ -266,7 +266,9 @@ public class WishlistActivity extends AppCompatActivity {
             holder.tvName.setText(dto.getName());
             String farmLabel = (entry.supplierName != null && !entry.supplierName.isEmpty())
                     ? entry.supplierName : dto.getCategory();
-            holder.tvMeta.setText(farmLabel + " • " + entry.stockQty + " stems in stock");
+            holder.tvMeta.setText(entry.stockQty <= 0
+                    ? (farmLabel + " • Out of Stock")
+                    : (farmLabel + " • " + entry.stockQty + " stems in stock"));
             holder.tvPrice.setText("Rs. " + unitPrice + " / stem");
             FlowerImageHelper.loadFlowerImage(
                     holder.ivFlower,
@@ -283,10 +285,6 @@ public class WishlistActivity extends AppCompatActivity {
             AnimationUtilsHelper.applyPressScale(holder.btnAddToCart);
 
             holder.card.setOnClickListener(v -> {
-                if (entry.stockQty <= 0) {
-                    Toast.makeText(WishlistActivity.this, dto.getName() + " is currently out of stock.", Toast.LENGTH_SHORT).show();
-                    return;
-                }
                 Intent intent = new Intent(WishlistActivity.this, FlowerDetailActivity.class);
                 intent.putExtra("FLOWER_ID", dto.getFlowerId());
                 intent.putExtra("FLOWER_NAME", dto.getName());

@@ -413,14 +413,10 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
         // Tactile Press Scale on Card
         AnimationUtilsHelper.applyPressScale(holder.cardFlowerRoot);
 
-        // Click to open Flower Detail Screen with Shared Element Hero Transition (guard Out of Stock)
+        // Click to open Flower Detail Screen with Shared Element Hero Transition (even when Out of Stock; Cart button handles stock guard)
         holder.cardFlowerRoot.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (flower.available <= 0) {
-                    Toast.makeText(context, flower.name + " is currently out of stock.", Toast.LENGTH_SHORT).show();
-                    return;
-                }
                 Intent intent = new Intent(context, FlowerDetailActivity.class);
                 intent.putExtra("FLOWER_ID", flower.id);
                 intent.putExtra("FLOWER_NAME", flower.name);
@@ -468,12 +464,12 @@ public class FlowerAdapter extends RecyclerView.Adapter<FlowerAdapter.FlowerView
                             return;
                         }
                         CartManager cartManager = CartManager.getInstance(context);
-                        int existing = cartManager.getQuantityForFlower(flower.id);
+                        int cartSupId = (activeSupplierFilterId > 0) ? activeSupplierFilterId : flower.supplierId;
+                        int existing = cartManager.getQuantityForFlower(flower.id, cartSupId);
                         if (existing + 1 > flower.available) {
                             Toast.makeText(context, "Stock limit reached", Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        int cartSupId = (activeSupplierFilterId > 0) ? activeSupplierFilterId : flower.supplierId;
                         String cartSupName = (activeSupplierFilterId > 0 && !activeSupplierFilterName.isEmpty())
                                 ? activeSupplierFilterName : flower.supplierName;
                         cartManager.addItem(new CartManager.CartItem(
