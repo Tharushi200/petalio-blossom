@@ -15,6 +15,7 @@ import android.widget.AutoCompleteTextView;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -46,18 +47,23 @@ import retrofit2.Response;
 public class DeclareFlowersActivity extends AppCompatActivity {
 
     private ImageView btnBack, ivNewFlowerPreview;
-    private View cardAlreadyDeclaredWarning;
-    private TextView btnVarietyDropdown, tvNewFlowerPhotoStatus, tvAlreadyDeclaredMessage;
+    private View cardAlreadyDeclaredWarning, cardNewFlowerApprovalInfo;
+    private TextView btnVarietyDropdown, tvNewFlowerPhotoStatus, tvAlreadyDeclaredMessage, tvFlowerInputLabel;
     private AutoCompleteTextView etFlowerType;
+    private Spinner spNewFlowerCategory;
     private EditText etSupplyCapacity, etSupplyPrice, etFlowerImageUrl;
     private Button btnSaveFlowerType, btnPickDeclarePhoto, btnRemoveDeclarePhoto, btnGoToStockFromWarning;
+    private Button btnModeExisting, btnModeNewFlower;
 
     private int loggedInUserId = -1;
     private final List<String> flowerCatalogSuggestions = new ArrayList<>();
+    private final java.util.Set<String> catalogLowerSet = new java.util.HashSet<>();
     private final Map<String, Double> flowerPriceMap = new HashMap<>();
     private final Map<String, FlowerDto> alreadyDeclaredMap = new HashMap<>();
     private ArrayAdapter<String> varietyDropdownAdapter;
     private boolean isDuplicateSelected = false;
+    private boolean isBrandNewCatalogFlower = false;
+    private boolean isNewFlowerMode = false;
 
     private String selectedImageBase64 = null;
 
@@ -107,11 +113,21 @@ public class DeclareFlowersActivity extends AppCompatActivity {
 
     private void initViews() {
         btnBack = findViewById(R.id.btnBackDeclare);
+        btnModeExisting = findViewById(R.id.btnModeExisting);
+        btnModeNewFlower = findViewById(R.id.btnModeNewFlower);
+        tvFlowerInputLabel = findViewById(R.id.tvFlowerInputLabel);
         etFlowerType = findViewById(R.id.etFlowerType);
         btnVarietyDropdown = findViewById(R.id.btnVarietyDropdown);
         cardAlreadyDeclaredWarning = findViewById(R.id.cardAlreadyDeclaredWarning);
         tvAlreadyDeclaredMessage = findViewById(R.id.tvAlreadyDeclaredMessage);
         btnGoToStockFromWarning = findViewById(R.id.btnGoToStockFromWarning);
+        cardNewFlowerApprovalInfo = findViewById(R.id.cardNewFlowerApprovalInfo);
+        spNewFlowerCategory = findViewById(R.id.spNewFlowerCategory);
+        if (spNewFlowerCategory != null) {
+            String[] cats = {"Seasonal", "Tropical", "Highland Stems", "Cut Flowers", "Bouquet", "Foliage"};
+            ArrayAdapter<String> catAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, cats);
+            spNewFlowerCategory.setAdapter(catAdapter);
+        }
         etSupplyCapacity = findViewById(R.id.etSupplyCapacity);
         etSupplyPrice = findViewById(R.id.etSupplyPrice);
         etFlowerImageUrl = findViewById(R.id.etFlowerImageUrl);
@@ -133,9 +149,11 @@ public class DeclareFlowersActivity extends AppCompatActivity {
         etFlowerType.setThreshold(1);
         etFlowerType.setDropDownBackgroundResource(R.drawable.bg_dialog_inner);
 
-        etFlowerType.setOnClickListener(v -> showVarietyDropdown());
+        etFlowerType.setOnClickListener(v -> {
+            if (!isNewFlowerMode) showVarietyDropdown();
+        });
         etFlowerType.setOnFocusChangeListener((v, hasFocus) -> {
-            if (hasFocus) {
+            if (hasFocus && !isNewFlowerMode) {
                 showVarietyDropdown();
             }
         });
@@ -173,18 +191,56 @@ public class DeclareFlowersActivity extends AppCompatActivity {
     }
 
     private void showVarietyDropdown() {
-        if (isFinishing() || isDestroyed() || etFlowerType == null || varietyDropdownAdapter == null) return;
+        if (isNewFlowerMode || isFinishing() || isDestroyed() || etFlowerType == null || varietyDropdownAdapter == null) return;
         if (flowerCatalogSuggestions.isEmpty()) return;
         etFlowerType.post(() -> {
-            if (!isFinishing() && !isDestroyed() && etFlowerType != null) {
+            if (!isNewFlowerMode && !isFinishing() && !isDestroyed() && etFlowerType != null) {
                 etFlowerType.showDropDown();
             }
         });
     }
 
+    private void setDeclareMode(boolean newFlowerMode) {
+        isNewFlowerMode = newFlowerMode;
+        if (btnModeExisting != null && btnModeNewFlower != null) {
+            btnModeExisting.setBackgroundResource(newFlowerMode ? R.drawable.bg_outline_pink_button : R.drawable.bg_primary_button);
+            btnModeExisting.setTextColor(androidx.core.content.ContextCompat.getColor(this, newFlowerMode ? R.color.primary_brand : R.color.text_white));
+            btnModeNewFlower.setBackgroundResource(newFlowerMode ? R.drawable.bg_primary_button : R.drawable.bg_outline_pink_button);
+            btnModeNewFlower.setTextColor(androidx.core.content.ContextCompat.getColor(this, newFlowerMode ? R.color.text_white : R.color.primary_brand));
+        }
+        if (btnVarietyDropdown != null) {
+            btnVarietyDropdown.setVisibility(newFlowerMode ? View.GONE : View.VISIBLE);
+        }
+        if (tvFlowerInputLabel != null) {
+            tvFlowerInputLabel.setText(newFlowerMode ? "New Flower Name (Type Below)" : "Select Flower Variety");
+        }
+        if (etFlowerType != null) {
+            etFlowerType.dismissDropDown();
+            etFlowerType.setAdapter(newFlowerMode ? null : varietyDropdownAdapter);
+            etFlowerType.setHint(newFlowerMode
+                    ? "Type brand-new flower name (e.g. Dahlia)"
+                    : "Tap to select from catalog");
+            if (newFlowerMode) {
+                String current = etFlowerType.getText() != null ? etFlowerType.getText().toString().trim().toLowerCase(Locale.US) : "";
+                if (alreadyDeclaredMap.containsKey(current) || catalogLowerSet.contains(current)) {
+                    etFlowerType.setText("");
+                }
+                etFlowerType.requestFocus();
+            }
+        }
+        checkDuplicateVariety();
+    }
+
     private void setupListeners() {
         AnimationUtilsHelper.applyPressScale(btnBack);
         AnimationUtilsHelper.applyPressScale(btnSaveFlowerType);
+
+        if (btnModeExisting != null) {
+            btnModeExisting.setOnClickListener(v -> setDeclareMode(false));
+        }
+        if (btnModeNewFlower != null) {
+            btnModeNewFlower.setOnClickListener(v -> setDeclareMode(true));
+        }
 
         btnBack.setOnClickListener(v -> supportFinishAfterTransition());
         btnSaveFlowerType.setOnClickListener(v -> saveDeclaredFlower());
@@ -293,17 +349,20 @@ public class DeclareFlowersActivity extends AppCompatActivity {
                         if (isFinishing() || isDestroyed()) return;
                         if (response.isSuccessful() && response.body() != null && response.body().isSuccess()) {
                             flowerCatalogSuggestions.clear();
+                            catalogLowerSet.clear();
                             flowerPriceMap.clear();
                             List<FlowerDto> flowers = response.body().getFlowers();
                             if (flowers != null) {
                                 for (FlowerDto f : flowers) {
                                     flowerCatalogSuggestions.add(f.getName());
+                                    catalogLowerSet.add(f.getName().trim().toLowerCase(Locale.US));
                                     flowerPriceMap.put(f.getName().toLowerCase(Locale.US), f.getUnitPrice());
                                 }
                             }
                             if (varietyDropdownAdapter != null) {
                                 varietyDropdownAdapter.notifyDataSetChanged();
                             }
+                            checkDuplicateVariety();
                         }
                     }
 
@@ -342,12 +401,17 @@ public class DeclareFlowersActivity extends AppCompatActivity {
     private void checkDuplicateVariety() {
         String rawName = (etFlowerType != null && etFlowerType.getText() != null)
                 ? etFlowerType.getText().toString().trim() : "";
-        FlowerDto existing = !rawName.isEmpty() ? alreadyDeclaredMap.get(rawName.toLowerCase(Locale.US)) : null;
+        String lower = rawName.toLowerCase(Locale.US);
+        FlowerDto existing = !lower.isEmpty() ? alreadyDeclaredMap.get(lower) : null;
 
         if (existing != null) {
             isDuplicateSelected = true;
+            isBrandNewCatalogFlower = false;
             if (cardAlreadyDeclaredWarning != null) {
                 cardAlreadyDeclaredWarning.setVisibility(View.VISIBLE);
+            }
+            if (cardNewFlowerApprovalInfo != null) {
+                cardNewFlowerApprovalInfo.setVisibility(View.GONE);
             }
             if (tvAlreadyDeclaredMessage != null) {
                 tvAlreadyDeclaredMessage.setText(existing.getName()
@@ -363,13 +427,19 @@ public class DeclareFlowersActivity extends AppCompatActivity {
             }
         } else {
             isDuplicateSelected = false;
+            isBrandNewCatalogFlower = !lower.isEmpty() && !catalogLowerSet.isEmpty() && !catalogLowerSet.contains(lower);
             if (cardAlreadyDeclaredWarning != null) {
                 cardAlreadyDeclaredWarning.setVisibility(View.GONE);
+            }
+            if (cardNewFlowerApprovalInfo != null) {
+                cardNewFlowerApprovalInfo.setVisibility(isBrandNewCatalogFlower ? View.VISIBLE : View.GONE);
             }
             if (btnSaveFlowerType != null) {
                 btnSaveFlowerType.setEnabled(true);
                 btnSaveFlowerType.setAlpha(1.0f);
-                btnSaveFlowerType.setText("Save Flower Type & Capacity");
+                btnSaveFlowerType.setText(isBrandNewCatalogFlower
+                        ? "Submit New Variety for Approval"
+                        : "Save Flower Type & Capacity");
             }
         }
     }
@@ -437,13 +507,21 @@ public class DeclareFlowersActivity extends AppCompatActivity {
             }
         }
 
+        if (isBrandNewCatalogFlower && selectedImageBase64 == null && TextUtils.isEmpty(customUrl)) {
+            Toast.makeText(this, "Please add a photo (Gallery, Camera, or URL) for this new flower request.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
         btnSaveFlowerType.setEnabled(false);
-        Toast.makeText(this, "Saving " + flowerName + " declaration...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, isBrandNewCatalogFlower ? ("Submitting " + flowerName + " for approval...") : ("Saving " + flowerName + " declaration..."), Toast.LENGTH_SHORT).show();
 
         int finalCap = capacity;
         double finalPrice = unitPrice;
         String finalUrl = !TextUtils.isEmpty(customUrl) ? customUrl : null;
-        DeclareFlowerRequest req = new DeclareFlowerRequest(loggedInUserId, flowerName, finalCap, finalPrice, finalUrl, selectedImageBase64);
+        String selectedCat = (isBrandNewCatalogFlower && spNewFlowerCategory != null && spNewFlowerCategory.getSelectedItem() != null)
+                ? spNewFlowerCategory.getSelectedItem().toString()
+                : null;
+        DeclareFlowerRequest req = new DeclareFlowerRequest(loggedInUserId, flowerName, selectedCat, finalCap, finalPrice, finalUrl, selectedImageBase64);
 
         ApiClient.getApiService(getApplicationContext())
                 .saveDeclaredFlower(loggedInUserId, req)
@@ -457,9 +535,10 @@ public class DeclareFlowersActivity extends AppCompatActivity {
                             FlowerImageHelper.clearImageCache();
                             BrowseFragment.clearCache();
                             hideKeyboard();
-                            Toast.makeText(DeclareFlowersActivity.this,
-                                    flowerName + " (" + finalCap + " stems · Rs. " + (int) Math.round(finalPrice) + ") declared!",
-                                    Toast.LENGTH_LONG).show();
+                            String toastMsg = response.body().isRequiresApproval()
+                                    ? (flowerName + " submitted for Business Officer / Admin approval!")
+                                    : (flowerName + " (" + finalCap + " stems · Rs. " + (int) Math.round(finalPrice) + ") declared!");
+                            Toast.makeText(DeclareFlowersActivity.this, toastMsg, Toast.LENGTH_LONG).show();
                             setResult(RESULT_OK);
                             finish();
                         } else {

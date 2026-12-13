@@ -26,6 +26,12 @@ public class CommonResponse {
     @SerializedName("image_url")
     private String imageUrl;
 
+    @SerializedName("requires_approval")
+    private boolean requiresApproval;
+
+    @SerializedName("approval_status")
+    private String approvalStatus;
+
     public boolean isSuccess() { return success; }
     public String getMessage() { return message != null ? message : ""; }
     public Integer getUserId() { return userId; }
@@ -39,5 +45,7 @@ public class CommonResponse {
     public String getAddress() { return address != null ? address : ""; }
     public String getCity() { return city != null ? city : ""; }
     public String getImageUrl() { return imageUrl != null ? imageUrl : ""; }
+    public boolean isRequiresApproval() { return requiresApproval; }
+    public String getApprovalStatus() { return approvalStatus != null ? approvalStatus : ""; }
 }
 

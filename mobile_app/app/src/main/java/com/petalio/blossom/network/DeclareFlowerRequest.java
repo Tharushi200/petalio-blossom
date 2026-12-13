@@ -12,6 +12,8 @@ public class DeclareFlowerRequest {
     @SerializedName("flower_name")
     private String flowerName;
 
+    private String category;
+
     @SerializedName("supply_price")
     private Double supplyPrice;
 
@@ -35,7 +37,12 @@ public class DeclareFlowerRequest {
     }
 
     public DeclareFlowerRequest(int supplierId, String flowerName, Integer capacity, Double supplyPrice, String imageUrl, String imageBase64) {
+        this(supplierId, flowerName, null, capacity, supplyPrice, imageUrl, imageBase64);
+    }
+
+    public DeclareFlowerRequest(int supplierId, String flowerName, String category, Integer capacity, Double supplyPrice, String imageUrl, String imageBase64) {
         this(supplierId, flowerName, capacity, supplyPrice);
+        this.category = category;
         this.imageUrl = imageUrl;
         this.imageBase64 = imageBase64;
     }
@@ -52,6 +59,7 @@ public class DeclareFlowerRequest {
     public int getSupplierId() { return supplierId; }
     public Integer getFlowerId() { return flowerId; }
     public String getFlowerName() { return flowerName; }
+    public String getCategory() { return category; }
     public Double getSupplyPrice() { return supplyPrice; }
     public Integer getCapacity() { return capacity; }
     public Integer getSupplyCapacity() { return supplyCapacity; }
