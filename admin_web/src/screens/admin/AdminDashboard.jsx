@@ -25,6 +25,7 @@ import {
 import { api } from '../../api';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
+import PendingFlowerApprovals from '../../components/common/PendingFlowerApprovals';
 
 function formatCurrency(val) {
   const num = Number(val || 0);
@@ -321,6 +322,9 @@ export default function AdminDashboard() {
                 )}
               </div>
             </div>
+
+            {/* Supplier New Flower Approval Requests */}
+            <PendingFlowerApprovals showToast={showToast} />
 
             {/* Recent Orders Feed */}
             <div style={{ background: 'var(--pb-surface)', border: '1px solid var(--pb-border)', borderRadius: 18, padding: 24, boxShadow: 'var(--pb-shadow)' }}>

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
+import PendingFlowerApprovals, { resolveWebFlowerImage } from '../../components/common/PendingFlowerApprovals';
 
 // ─── 19 Commercial Flower Varieties Matching ML Dataset ─────────────────────
 /* =========================================================================
@@ -526,24 +527,21 @@ export default function FlowerCatalogue() {
   };
 
   // ── Fetch from MySQL Database if Backend is Running ─────────────────────────
-  useEffect(() => {
-    let isMounted = true;
+  const loadLiveFlowers = React.useCallback(() => {
     api.getFlowers()
       .then((res) => {
-        if (!isMounted) return;
         const liveFlowers = Array.isArray(res?.flowers)
           ? res.flowers
           : (Array.isArray(res?.data) ? res.data : []);
         if (res && res.success && liveFlowers.length > 0) {
           setIsLiveConnected(true);
-          const isRealUrl = (url) => url && (url.startsWith('http://') || url.startsWith('https://'));
-
           const dbMapped = liveFlowers.map((dbF, idx) => {
             const fallback = INITIAL_FLOWERS.find(
               (p) => p.name.toLowerCase() === dbF.name.toLowerCase()
             );
-            const mainImage = isRealUrl(dbF.image_url)
-              ? dbF.image_url
+            const hasUrl = dbF.image_url && String(dbF.image_url).trim() !== '';
+            const mainImage = hasUrl
+              ? resolveWebFlowerImage(dbF.image_url)
               : fallback?.image || '/rose.jpg';
 
             return {
@@ -566,9 +564,11 @@ export default function FlowerCatalogue() {
       .catch(() => {
         // Silently use clean offline preset
       });
-
-    return () => { isMounted = false; };
   }, []);
+
+  useEffect(() => {
+    loadLiveFlowers();
+  }, [loadLiveFlowers]);
 
   // ── KPI Calculations ────────────────────────────────────────────────────────
   const totalVarieties = flowers.length;
@@ -941,6 +941,9 @@ export default function FlowerCatalogue() {
           </div>
         </div>
       </div>
+
+      {/* ── Supplier New Flower Requests (Pending Approval) ────── */}
+      <PendingFlowerApprovals onFlowerChanged={loadLiveFlowers} showToast={showToast} />
 
       {/* ── Search & Filter Controls Bar ────────────────────────── */}
       <div

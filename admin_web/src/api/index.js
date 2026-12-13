@@ -87,6 +87,31 @@ export const api = {
     return await res.json();
   },
 
+  getPendingFlowers: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/flowers/pending`, {
+        headers: getAuthHeaders()
+      });
+      return await res.json();
+    } catch (err) {
+      console.error('Failed to fetch pending flowers:', err);
+      return { success: false, pending_flowers: [] };
+    }
+  },
+
+  updateFlowerApproval: async (flowerId, payload) => {
+    try {
+      const res = await fetch(`${API_BASE}/flowers/${flowerId}/approval`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload)
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  },
+
   // ─── Inventory Management ────────────────────────────────────
   getInventory: async () => {
     try {
