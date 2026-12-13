@@ -23,6 +23,9 @@ public class CommonResponse {
     private String address;
     private String city;
 
+    @SerializedName("image_url")
+    private String imageUrl;
+
     public boolean isSuccess() { return success; }
     public String getMessage() { return message != null ? message : ""; }
     public Integer getUserId() { return userId; }
@@ -35,5 +38,6 @@ public class CommonResponse {
     public String getPhone() { return phone != null ? phone : ""; }
     public String getAddress() { return address != null ? address : ""; }
     public String getCity() { return city != null ? city : ""; }
+    public String getImageUrl() { return imageUrl != null ? imageUrl : ""; }
 }
 

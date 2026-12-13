@@ -40,7 +40,6 @@ public class SupplierHomeFragment extends Fragment {
     private TextView tvApprovalBadge, tvNewRequestsCount, tvActiveOrdersCount;
     private TextView tvSuppliedVarietiesCount, tvTotalPayouts, tvNotificationSummary, tvEstateAlertsCount;
     private LinearLayout layoutHomeRecentAlerts;
-    private View btnDeclareHarvestHome, btnManageStockHome;
     private View cardAdminApproval;
     private CardView cardNewRequestsMetric, cardActiveOrdersMetric;
     private CardView cardSuppliedVarietiesMetric, cardTotalPayoutsMetric, cardSupplierNotifications;
@@ -81,9 +80,6 @@ public class SupplierHomeFragment extends Fragment {
         tvNotificationSummary = v.findViewById(R.id.tvNotificationSummary);
         tvEstateAlertsCount = v.findViewById(R.id.tvEstateAlertsCount);
         layoutHomeRecentAlerts = v.findViewById(R.id.layoutHomeRecentAlerts);
-
-        btnDeclareHarvestHome = v.findViewById(R.id.btnDeclareHarvestHome);
-        btnManageStockHome = v.findViewById(R.id.btnManageStockHome);
 
         cardAdminApproval = v.findViewById(R.id.cardAdminApproval);
         cardNewRequestsMetric = v.findViewById(R.id.cardNewRequestsMetric);
@@ -173,21 +169,6 @@ public class SupplierHomeFragment extends Fragment {
             cardTotalPayoutsMetric.setOnClickListener(v -> {
                 if (getActivity() instanceof SupplierMainActivity) {
                     ((SupplierMainActivity) getActivity()).switchTab(3); // Demand / Payments Tab
-                }
-            });
-        }
-
-        if (btnDeclareHarvestHome != null) {
-            AnimationUtilsHelper.applyPressScale(btnDeclareHarvestHome);
-            btnDeclareHarvestHome.setOnClickListener(v ->
-                    startActivity(new Intent(requireActivity(), DeclareFlowersActivity.class)));
-        }
-
-        if (btnManageStockHome != null) {
-            AnimationUtilsHelper.applyPressScale(btnManageStockHome);
-            btnManageStockHome.setOnClickListener(v -> {
-                if (getActivity() instanceof SupplierMainActivity) {
-                    ((SupplierMainActivity) getActivity()).switchTab(2); // Stock Tab
                 }
             });
         }

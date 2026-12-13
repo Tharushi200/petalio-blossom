@@ -159,6 +159,15 @@ public interface ApiService {
     @PUT("flowers/bulk-stock")
     Call<CommonResponse> bulkUpdateStock(@Body List<StockUpdateRequest> updates);
 
+    @POST("uploads/flower-image")
+    Call<CommonResponse> uploadFlowerImage(@Body Map<String, Object> body);
+
+    @PUT("suppliers/{userId}/flowers/{flowerId}")
+    Call<CommonResponse> updateSupplierFlower(@Path("userId") int userId, @Path("flowerId") int flowerId, @Body Map<String, Object> body);
+
+    @DELETE("suppliers/{userId}/flowers/{flowerId}")
+    Call<CommonResponse> deleteSupplierFlower(@Path("userId") int userId, @Path("flowerId") int flowerId);
+
     @GET("suppliers/{userId}/declared-flowers")
     Call<DeclaredFlowersResponse> getDeclaredFlowers(@Path("userId") int userId);
 
