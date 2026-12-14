@@ -2098,6 +2098,9 @@ app.get([
         } else if (typeUpper === 'PAYOUT' || typeUpper === 'PAYMENT') {
           badgeLabel = 'Payout';
           actionHint = 'Tap to view payout history →';
+        } else if (typeUpper === 'RESTOCK') {
+          badgeLabel = 'Restocked';
+          actionHint = 'Tap to view forecasting →';
         } else if (typeUpper === 'APPROVAL') {
           badgeLabel = 'Approved';
           actionHint = 'Account verified →';
@@ -3874,6 +3877,70 @@ async function notifySupplierLowStockIfNeeded(connOrPool, supplierId, flowerId, 
   }
 }
 
+// Notify Business Officer when a supplier restocks / updates stock so Forecasting & Bell stay live
+async function notifyOfficerOfSupplierRestock(connOrPool, supplierId, flowerId, flowerName, updatedQty) {
+  try {
+    const sid = parseInt(supplierId, 10);
+    const fid = parseInt(flowerId, 10);
+    if (!fid || fid <= 0) return;
+
+    const cleanQty = Math.max(0, parseInt(updatedQty, 10) || 0);
+    let supName = 'Partner Supplier';
+    if (sid > 0) {
+      const [sRows] = await connOrPool.query(
+        `SELECT COALESCE(NULLIF(TRIM(s.supplier_name), ''), u.name, 'Partner Supplier') AS sname
+         FROM users u
+         LEFT JOIN suppliers s ON s.supplier_id = u.user_id
+         WHERE u.user_id = ?
+         LIMIT 1`,
+        [sid]
+      );
+      if (sRows.length > 0 && sRows[0].sname) {
+        supName = sRows[0].sname;
+      }
+    }
+
+    const [flRows] = await connOrPool.query('SELECT name, stock_quantity FROM flowers WHERE flower_id = ? LIMIT 1', [fid]);
+    const safeName = flowerName || flRows[0]?.name || 'Flower Variety';
+    const catalogStock = flRows.length > 0 ? Math.max(0, parseInt(flRows[0].stock_quantity, 10) || 0) : cleanQty;
+
+    const [dfRows] = await connOrPool.query(
+      'SELECT predicted_demand FROM demand_forecasts WHERE flower_id = ? ORDER BY forecast_id DESC LIMIT 1',
+      [fid]
+    );
+    const predDemand = dfRows.length > 0 ? Math.max(0, parseInt(dfRows[0].predicted_demand, 10) || 0) : 0;
+    const recStock = predDemand > 0 ? Math.round(predDemand * 1.15) : 0;
+
+    const meetsForecast = recStock > 0 && catalogStock >= recStock;
+    const title = meetsForecast ? `Restock Completed · ${safeName}` : `Supplier Stock Updated · ${safeName}`;
+    const message = meetsForecast
+      ? `${supName} restocked ${safeName} to ${cleanQty} stems (Catalog: ${catalogStock} stems — covers ${recStock} stem ML target).`
+      : `${supName} updated ${safeName} stock to ${cleanQty} stems (Catalog total: ${catalogStock} stems).`;
+
+    const [ins] = await connOrPool.query(
+      `INSERT INTO notifications (flower_id, user_id, role, title, message, type, status, is_read)
+       VALUES (?, NULL, 'OFFICER', ?, ?, 'RESTOCK', 'UNREAD', 0)`,
+      [fid, title, message]
+    );
+    if (ins && ins.insertId) {
+      await connOrPool.query('UPDATE notifications SET id = ? WHERE notification_id = ?', [ins.insertId, ins.insertId]).catch(() => { });
+    }
+
+    if (sid > 0 && meetsForecast) {
+      await connOrPool.query(
+        `UPDATE notifications
+         SET is_read = 1, status = 'READ'
+         WHERE user_id = ? AND UPPER(COALESCE(type, '')) = 'FORECAST'
+           AND (flower_id = ? OR message LIKE ?)
+           AND (COALESCE(is_read, 0) = 0 OR UPPER(COALESCE(status, '')) = 'UNREAD')`,
+        [sid, fid, `%${safeName}%`]
+      ).catch(() => { });
+    }
+  } catch (err) {
+    console.warn('Officer restock notification warning:', err.message);
+  }
+}
+
 // Bulk update flower stock quantities (rejects negative counts, runs atomically, and syncs supplier_flowers when scoped by supplier_id)
 async function handleBulkStockUpdate(req, res) {
   const updates = req.body && req.body.updates ? req.body.updates : req.body;
@@ -4410,6 +4477,9 @@ app.put(['/api/suppliers/:userId/flowers/:flowerId', '/api/suppliers/flowers/:fl
 
     await syncCatalogFlowerAfterSupplierChange(flowerId, userId, newPrice, resolvedImage);
     await notifySupplierLowStockIfNeeded(pool, userId, flowerId, flRow.name, finalQty, null);
+    if (newQty !== null) {
+      await notifyOfficerOfSupplierRestock(pool, userId, flowerId, flRow.name, finalQty);
+    }
 
     return res.json({
       success: true,
@@ -4491,11 +4561,13 @@ app.put(['/api/suppliers/declared-flowers/:id', '/api/suppliers/:userId/declared
     }
     try {
       const [sfRow] = await pool.query(
-        'SELECT flower_id, COALESCE(supplier_user_id, supplier_id) AS sid FROM supplier_flowers WHERE supplier_flower_id = ? LIMIT 1',
+        'SELECT flower_id, flower_name, COALESCE(supplier_user_id, supplier_id) AS sid FROM supplier_flowers WHERE supplier_flower_id = ? LIMIT 1',
         [declId]
       );
       if (sfRow.length > 0 && sfRow[0].flower_id) {
         await syncCatalogFlowerAfterSupplierChange(sfRow[0].flower_id, sfRow[0].sid, newPrice, resolvedImage);
+        await notifySupplierLowStockIfNeeded(pool, sfRow[0].sid, sfRow[0].flower_id, sfRow[0].flower_name, newCap, null);
+        await notifyOfficerOfSupplierRestock(pool, sfRow[0].sid, sfRow[0].flower_id, sfRow[0].flower_name, newCap);
       }
     } catch (_) { }
     return res.json({ success: true, message: 'Supply updated successfully', image_url: resolvedImage !== undefined ? resolvedImage : '' });
@@ -4749,11 +4821,13 @@ app.get([
         f.name AS flower_name,
         COALESCE(df.season_event, 'Next 30 Days') AS season_event,
         COALESCE(df.predicted_demand, COALESCE(SUM(oi.quantity), 0)) AS predicted_demand,
+        ROUND(COALESCE(df.predicted_demand, COALESCE(SUM(oi.quantity), 0)) * 1.15) AS recommended_stock,
         COALESCE(SUM(oi.quantity), 0) AS live_ordered_stems,
-        COALESCE(f.stock_quantity, inv.stock_quantity, f.stock, 0) AS current_stock,
-        COALESCE(f.unit_price, 0) AS unit_price,
+        MAX(${sfStockExpr}) AS current_stock,
+        MAX(${sfPriceExpr}) AS unit_price,
         COALESCE(df.forecast_date, NOW()) AS forecast_date
       FROM flowers f
+      ${sfJoinClause}
       LEFT JOIN order_items oi ON f.flower_id = oi.flower_id
       LEFT JOIN (
         SELECT df1.*
@@ -4770,13 +4844,13 @@ app.get([
         GROUP BY flower_id
       ) inv ON f.flower_id = inv.flower_id
       ${flWhere}
-      GROUP BY f.flower_id, f.name, f.unit_price, f.stock_quantity, inv.stock_quantity, f.stock, df.forecast_id, df.season_event, df.predicted_demand, df.forecast_date
+      GROUP BY f.flower_id, f.name, df.forecast_id, df.season_event, df.predicted_demand, df.forecast_date
       HAVING predicted_demand > 0
       ORDER BY df.forecast_id DESC, live_ordered_stems DESC, predicted_demand DESC
       LIMIT 15
-    `, flParams);
+    `, alertQueryParams);
 
-    const shortfallCount = forecasts.filter(f => Number(f.current_stock) < Number(f.predicted_demand)).length;
+    const shortfallCount = forecasts.filter(f => Number(f.current_stock) < Number(f.recommended_stock || f.predicted_demand)).length;
     const shortfallSummary = shortfallCount > 0
       ? `${shortfallCount} ${shortfallCount === 1 ? 'variety with projected shortfall' : 'varieties with projected shortfalls'} in next 30 days`
       : 'No seasonal shortfalls projected';
@@ -6764,7 +6838,7 @@ app.post('/api/forecasts/predict', async (req, res) => {
         const pred = predById.get(Number(fl.flower_id));
         const currentStock = Number(fl.current_stock || 0);
         const predictedDemand = pred ? Number(pred.predicted_demand_quantity || 0) : currentStock;
-        const recommendedStock = pred ? Number(pred.recommended_stock || Math.ceil(predictedDemand * 1.15)) : currentStock;
+        const recommendedStock = pred ? Number(pred.recommended_stock || Math.round(predictedDemand * 1.15)) : currentStock;
         const deficit = pred ? Math.max(0, recommendedStock - currentStock) : 0;
 
         return {
@@ -6919,8 +6993,8 @@ app.post('/api/forecasts/save', async (req, res) => {
           notifiedSuppliers.add(`${supId}-${fId}`);
           try {
             const [nIns] = await pool.query(
-              "INSERT INTO notifications (user_id, role, title, message, type, status, is_read) VALUES (?, 'SUPPLIER', 'ML Demand Alert', ?, 'FORECAST', 'UNREAD', 0)",
-              [supId, msg]
+              "INSERT INTO notifications (flower_id, user_id, role, title, message, type, status, is_read) VALUES (?, ?, 'SUPPLIER', 'ML Demand Alert', ?, 'FORECAST', 'UNREAD', 0)",
+              [fId, supId, msg]
             );
             if (nIns && nIns.insertId) {
               await pool.query('UPDATE notifications SET id = ? WHERE notification_id = ?', [nIns.insertId, nIns.insertId]).catch(() => { });
