@@ -15,6 +15,9 @@ public class DemandForecastDto {
     @SerializedName("predicted_demand")
     private int predictedDemand;
 
+    @SerializedName("recommended_stock")
+    private int recommendedStock;
+
     @SerializedName("unit_price")
     private double unitPrice;
 
@@ -37,6 +40,9 @@ public class DemandForecastDto {
     public int getFlowerId() { return flowerId; }
     public String getSeasonEvent() { return seasonEvent != null ? seasonEvent : "Next 30 Days"; }
     public int getPredictedDemand() { return predictedDemand; }
+    public int getRecommendedStock() {
+        return recommendedStock > 0 ? recommendedStock : Math.max(predictedDemand, (int) Math.round(predictedDemand * 1.15));
+    }
     public int getCurrentStock() { return Math.max(0, currentStock); }
     public int getLiveOrderedStems() { return Math.max(0, liveOrderedStems); }
     public double getUnitPrice() { return unitPrice; }

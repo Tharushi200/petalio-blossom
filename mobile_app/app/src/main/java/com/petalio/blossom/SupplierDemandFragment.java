@@ -292,9 +292,11 @@ public class SupplierDemandFragment extends Fragment {
             sb.append("30-Day Demand Projection vs Inventory:\n\n");
             for (int i = 0; i < forecasts.size(); i++) {
                 DemandForecastDto f = forecasts.get(i);
-                int shortfall = Math.max(0, f.getPredictedDemand() - f.getCurrentStock());
+                int targetStock = f.getRecommendedStock();
+                int shortfall = Math.max(0, targetStock - f.getCurrentStock());
                 sb.append(i + 1).append(". ").append(f.getFlowerName()).append(" (").append(f.getSeasonEvent()).append(")\n")
                   .append("   • Projected Demand: ").append(f.getPredictedDemand()).append(" stems\n")
+                  .append("   • Recommended (+15%): ").append(targetStock).append(" stems\n")
                   .append("   • Current Stock: ").append(f.getCurrentStock()).append(" stems\n")
                   .append("   • Status: ").append(shortfall > 0 ? ("⚠ Shortfall of " + shortfall + " stems") : "✓ Fully Covered").append("\n\n");
             }

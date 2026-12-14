@@ -154,11 +154,15 @@ public final class SupplierDemandUiHelper {
         if (forecasts == null) return 0;
         int shortfalls = 0;
         for (DemandForecastDto f : forecasts) {
-            if (f != null && f.getCurrentStock() < f.getPredictedDemand()) {
+            if (f != null && f.getCurrentStock() < f.getRecommendedStock()) {
                 shortfalls++;
             }
         }
         return shortfalls;
+    }
+
+    public interface OnForecastRestockListener {
+        void onRestockRequested(int flowerId, String flowerName, int currentStock, int projectedDemand, int recommendedStock);
     }
 
     public static void renderAllDemandForecasts(
@@ -166,6 +170,16 @@ public final class SupplierDemandUiHelper {
             LinearLayout container,
             List<SupplierDemandResponse.TopDemandedDto> topDemanded,
             List<DemandForecastDto> forecasts
+    ) {
+        renderAllDemandForecasts(context, container, topDemanded, forecasts, null);
+    }
+
+    public static void renderAllDemandForecasts(
+            Context context,
+            LinearLayout container,
+            List<SupplierDemandResponse.TopDemandedDto> topDemanded,
+            List<DemandForecastDto> forecasts,
+            OnForecastRestockListener restockListener
     ) {
         if (context == null || container == null) return;
         container.removeAllViews();
@@ -187,7 +201,7 @@ public final class SupplierDemandUiHelper {
                                 ? "Next 30 Days"
                                 : rawSeason
                 );
-                addForecastRow(context, container, title, f.getPredictedDemand(), f.getCurrentStock(), maxDemand, i < sortedForecasts.size() - 1);
+                addForecastRow(context, container, f.getFlowerId(), f.getFlowerName(), title, f.getPredictedDemand(), f.getRecommendedStock(), f.getCurrentStock(), maxDemand, i < sortedForecasts.size() - 1, restockListener);
             }
         } else if (topDemanded != null && !topDemanded.isEmpty()) {
             int maxOrdered = 1;
@@ -199,7 +213,8 @@ public final class SupplierDemandUiHelper {
             for (int i = 0; i < topDemanded.size(); i++) {
                 SupplierDemandResponse.TopDemandedDto t = topDemanded.get(i);
                 if (t == null) continue;
-                addForecastRow(context, container, t.getFlowerName() + " · Next 30 Days", t.getTotalOrderedStems(), t.getCurrentStock(), maxOrdered, i < topDemanded.size() - 1);
+                int recTarget = Math.max(t.getTotalOrderedStems(), (int) Math.round(t.getTotalOrderedStems() * 1.15));
+                addForecastRow(context, container, t.getFlowerId(), t.getFlowerName(), t.getFlowerName() + " · Next 30 Days", t.getTotalOrderedStems(), recTarget, t.getCurrentStock(), maxOrdered, i < topDemanded.size() - 1, restockListener);
             }
         } else {
             TextView tvEmpty = new TextView(context);
@@ -213,11 +228,15 @@ public final class SupplierDemandUiHelper {
     private static void addForecastRow(
             Context context,
             LinearLayout container,
+            int flowerId,
+            String flowerName,
             String title,
             int projectedDemand,
+            int recommendedStock,
             int currentStock,
             int maxDemand,
-            boolean addDivider
+            boolean addDivider,
+            OnForecastRestockListener restockListener
     ) {
         float density = context.getResources().getDisplayMetrics().density;
         int dp4 = (int) (4 * density);
@@ -245,7 +264,8 @@ public final class SupplierDemandUiHelper {
         tvTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         headerRow.addView(tvTitle);
 
-        boolean covered = currentStock >= projectedDemand;
+        int targetStock = Math.max(projectedDemand, recommendedStock);
+        boolean covered = currentStock >= targetStock;
         TextView tvCoveragePill = new TextView(context);
         tvCoveragePill.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -266,16 +286,48 @@ public final class SupplierDemandUiHelper {
 
         rowWrap.addView(headerRow);
 
-        TextView tvSubtitle = new TextView(context);
-        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
+        LinearLayout metaActionRow = new LinearLayout(context);
+        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        subParams.topMargin = dp4 / 2;
-        tvSubtitle.setLayoutParams(subParams);
-        tvSubtitle.setText("Projected: " + projectedDemand + " stems  •  In Stock: " + currentStock + " stems");
+        metaParams.topMargin = dp4 / 2;
+        metaActionRow.setLayoutParams(metaParams);
+        metaActionRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaActionRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tvSubtitle = new TextView(context);
+        tvSubtitle.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ));
+        int shortfall = Math.max(0, targetStock - currentStock);
+        tvSubtitle.setText("Sales: " + projectedDemand + "  •  Target (+15%): " + targetStock + "  •  Stock: " + currentStock
+                + (shortfall > 0 ? ("  •  Need +" + shortfall) : ""));
         tvSubtitle.setTextSize(12);
         tvSubtitle.setTextColor(ContextCompat.getColor(context, R.color.text_secondary));
-        rowWrap.addView(tvSubtitle);
+        metaActionRow.addView(tvSubtitle);
+
+        if (restockListener != null && flowerId > 0) {
+            TextView tvAction = new TextView(context);
+            LinearLayout.LayoutParams actParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            actParams.setMarginStart(dp8);
+            tvAction.setLayoutParams(actParams);
+            configureSingleLinePill(tvAction);
+            tvAction.setText(covered ? "Update Stock →" : ("Restock +" + shortfall + " →"));
+            tvAction.setTextSize(11);
+            tvAction.setTypeface(null, android.graphics.Typeface.BOLD);
+            tvAction.setTextColor(ContextCompat.getColor(context, R.color.primary_brand));
+            tvAction.setBackgroundResource(R.drawable.bg_chip_unselected);
+            tvAction.setPadding(dp10, dp4, dp10, dp4);
+            tvAction.setClickable(true);
+            tvAction.setFocusable(true);
+            AnimationUtilsHelper.applyPressScale(tvAction);
+            tvAction.setOnClickListener(v -> restockListener.onRestockRequested(flowerId, flowerName, currentStock, projectedDemand, targetStock));
+            metaActionRow.addView(tvAction);
+        }
+
+        rowWrap.addView(metaActionRow);
 
         ProgressBar pb = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
         LinearLayout.LayoutParams pbParams = new LinearLayout.LayoutParams(
