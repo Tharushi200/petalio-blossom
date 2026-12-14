@@ -3,13 +3,11 @@ import { api } from '../../api';
 import {
   FileText,
   Search,
-  Plus,
   CheckCircle2,
   AlertCircle,
   DollarSign,
   X,
-  Calendar,
-  Receipt
+  Calendar
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
@@ -89,15 +87,6 @@ export default function Invoices() {
     return () => { isMounted = false; };
   }, []);
 
-  // New Invoice Modal
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [newForm, setNewForm] = useState({
-    orderId: '',
-    totalAmount: '',
-    taxAmount: '',
-    date: new Date().toISOString().split('T')[0]
-  });
-
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
@@ -148,49 +137,6 @@ export default function Invoices() {
     }
   };
 
-  // ── Create Invoice ──────────────────────────────────────────────────────────
-  const handleCreateInvoice = async (e) => {
-    e.preventDefault();
-    if (!newForm.orderId || !newForm.totalAmount) return;
-
-    const newId = Math.max(...invoices.map((i) => i.invoiceId), 0) + 1;
-    const item = {
-      invoiceId: newId,
-      orderId: Number(newForm.orderId),
-      totalAmount: parseFloat(newForm.totalAmount) || 0,
-      taxAmount: parseFloat(newForm.taxAmount) || 0,
-      date: newForm.date || new Date().toISOString().split('T')[0],
-      status: 'UNPAID'
-    };
-
-    try {
-      const res = await api.createInvoice({
-        order_id: Number(newForm.orderId) || 1,
-        total_amount: parseFloat(newForm.totalAmount) || 0,
-        tax_amount: parseFloat(newForm.taxAmount) || 0,
-        date: newForm.date || new Date().toISOString().split('T')[0],
-        status: 'UNPAID'
-      });
-      if (res && res.success && res.data) {
-        item.invoiceId = res.data.invoice_id;
-        showToast(`📄 Invoice #${item.invoiceId} saved to MySQL Database!`);
-      } else {
-        showToast(`🧾 Invoice #${newId} generated successfully!`);
-      }
-    } catch {
-      showToast(`🧾 Invoice #${newId} generated successfully!`);
-    }
-
-    setInvoices([item, ...invoices]);
-    setShowAddModal(false);
-    setNewForm({
-      orderId: '',
-      totalAmount: '',
-      taxAmount: '',
-      date: new Date().toISOString().split('T')[0]
-    });
-  };
-
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto', paddingBottom: '3rem' }}>
       {/* Toast Alert */}
@@ -222,11 +168,6 @@ export default function Invoices() {
       <PageHeader
         title="Commercial Invoices"
         subtitle="Manage and track billing invoices generated for customer orders"
-        actions={
-          <Button variant="primary" size="sm" onClick={() => setShowAddModal(true)}>
-            <Plus size={15} /> Create Invoice
-          </Button>
-        }
       />
 
       {/* ── 4 KPI Summary Cards ─────────────────────────────────── */}
@@ -507,128 +448,6 @@ export default function Invoices() {
           </tbody>
         </table>
       </div>
-
-      {/* ── Create Invoice Modal ─────────────────────────────────── */}
-      {showAddModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.5)',
-            zIndex: 9999,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1rem',
-            backdropFilter: 'blur(3px)'
-          }}
-          onClick={() => setShowAddModal(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: 'var(--pb-surface)',
-              borderRadius: '16px',
-              width: '100%',
-              maxWidth: '420px',
-              padding: '1.5rem',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
-              border: '1.5px solid var(--pb-border)'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Receipt size={22} color="var(--pb-rose)" />
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--pb-plum)', margin: 0 }}>
-                  Generate Invoice
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--pb-text-muted)' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateInvoice} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                  Order ID *
-                </label>
-                <input
-                  type="number"
-                  required
-                  placeholder="e.g. 1006"
-                  value={newForm.orderId}
-                  onChange={(e) => setNewForm({ ...newForm, orderId: e.target.value })}
-                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                    Total Amount (Rs.) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min="1"
-                    placeholder="75000"
-                    value={newForm.totalAmount}
-                    onChange={(e) => {
-                      const total = parseFloat(e.target.value) || 0;
-                      setNewForm({
-                        ...newForm,
-                        totalAmount: e.target.value,
-                        taxAmount: (total * 0.05).toFixed(2)
-                      });
-                    }}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem', boxSizing: 'border-box' }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                    Tax Amount (Rs.)
-                  </label>
-                  <input
-                    type="number"
-                    placeholder="3750"
-                    value={newForm.taxAmount}
-                    onChange={(e) => setNewForm({ ...newForm, taxAmount: e.target.value })}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem', boxSizing: 'border-box' }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                  Invoice Date *
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={newForm.date}
-                  onChange={(e) => setNewForm({ ...newForm, date: e.target.value })}
-                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <Button variant="outline" size="sm" onClick={() => setShowAddModal(false)} style={{ flex: 1 }}>
-                  Cancel
-                </Button>
-                <Button variant="primary" size="sm" type="submit" style={{ flex: 1 }}>
-                  Generate Invoice
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

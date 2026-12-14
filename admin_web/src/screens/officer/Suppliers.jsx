@@ -3,7 +3,6 @@ import { api } from '../../api';
 import {
   Users,
   Search,
-  Plus,
   Phone,
   MapPin,
   CheckCircle2,
@@ -66,7 +65,7 @@ const INITIAL_SUPPLIERS = [
 ];
 
 export default function Suppliers() {
-  const [suppliers, setSuppliers] = useState(INITIAL_SUPPLIERS);
+  const [suppliers, setSuppliers] = useState([]);
   const [search, setSearch] = useState('');
   const [cityFilter, setCityFilter] = useState('ALL');
   const [toastMessage, setToastMessage] = useState(null);
@@ -77,7 +76,7 @@ export default function Suppliers() {
     api.getSuppliers()
       .then((res) => {
         if (!isMounted) return;
-        if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
+        if (res && res.success && Array.isArray(res.data)) {
           const dbMapped = res.data.map((s) => ({
             id: s.supplier_code || `SUP-${s.supplier_id}`,
             supplier_id: s.supplier_id,
@@ -93,24 +92,14 @@ export default function Suppliers() {
             regPaymentRef: s.reg_payment_ref || null,
             regPaymentAmount: s.reg_payment_amount ? parseFloat(s.reg_payment_amount) : null
           }));
-          const dbIds = new Set(dbMapped.map((s) => s.id));
-          const remaining = INITIAL_SUPPLIERS.filter((p) => !dbIds.has(p.id));
-          setSuppliers([...dbMapped, ...remaining]);
+          setSuppliers(dbMapped);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (isMounted) setSuppliers(INITIAL_SUPPLIERS);
+      });
     return () => { isMounted = false; };
   }, []);
-
-  // New Supplier Modal
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [newForm, setNewForm] = useState({
-    supplierName: '',
-    contactNumber: '',
-    city: 'Nuwara Eliya',
-    address: '',
-    monthlyCapacity: 15000
-  });
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -176,48 +165,6 @@ export default function Suppliers() {
     return list;
   }, [suppliers, search, cityFilter]);
 
-  // ── Submit New Supplier ─────────────────────────────────────────────────────
-  const handleAddSupplier = async (e) => {
-    e.preventDefault();
-    if (!newForm.supplierName.trim()) return;
-
-    const newId = `SUP-${100 + suppliers.length + 1}`;
-    const item = {
-      id: newId,
-      ...newForm,
-      monthlyCapacity: parseInt(newForm.monthlyCapacity) || 12000,
-      isApproved: true
-    };
-
-    try {
-      const res = await api.createSupplier({
-        supplier_name: newForm.supplierName,
-        contact_number: newForm.contactNumber,
-        city: newForm.city,
-        address: newForm.address,
-        monthly_capacity: parseInt(newForm.monthlyCapacity) || 12000
-      });
-      if (res && res.success && res.data) {
-        item.supplier_id = res.data.supplier_id;
-        showToast(`🌸 Supplier "${newForm.supplierName}" saved to MySQL Database!`);
-      } else {
-        showToast(`🌸 Supplier "${newForm.supplierName}" registered successfully!`);
-      }
-    } catch {
-      showToast(`🌸 Supplier "${newForm.supplierName}" registered successfully!`);
-    }
-
-    setSuppliers([item, ...suppliers]);
-    setShowAddModal(false);
-    setNewForm({
-      supplierName: '',
-      contactNumber: '',
-      city: 'Nuwara Eliya',
-      address: '',
-      monthlyCapacity: 15000
-    });
-  };
-
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto', paddingBottom: '3rem' }}>
       {/* Toast Alert */}
@@ -249,11 +196,6 @@ export default function Suppliers() {
       <PageHeader
         title="Flower Farm Suppliers"
         subtitle="Manage contracted farm growers from Nuwara Eliya, Welimada, and Bandarawela"
-        actions={
-          <Button variant="primary" size="sm" onClick={() => setShowAddModal(true)}>
-            <Plus size={15} /> Register Supplier
-          </Button>
-        }
       />
 
       {/* ── 4 Simple KPI Cards ──────────────────────────────────── */}
@@ -537,139 +479,6 @@ export default function Suppliers() {
           </tbody>
         </table>
       </div>
-
-      {/* ── Register Supplier Modal ─────────────────────────────── */}
-      {showAddModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.5)',
-            zIndex: 9999,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1rem',
-            backdropFilter: 'blur(3px)'
-          }}
-          onClick={() => setShowAddModal(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: 'var(--pb-surface)',
-              borderRadius: '16px',
-              width: '100%',
-              maxWidth: '440px',
-              padding: '1.5rem',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
-              border: '1.5px solid var(--pb-border)'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Building size={22} color="var(--pb-rose)" />
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--pb-plum)', margin: 0 }}>
-                  Register Supplier
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--pb-text-muted)' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddSupplier} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                  Supplier / Farm Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Hakgala Highland Flora"
-                  value={newForm.supplierName}
-                  onChange={(e) => setNewForm({ ...newForm, supplierName: e.target.value })}
-                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                    Contact Number *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="+94 77 123 4567"
-                    value={newForm.contactNumber}
-                    onChange={(e) => setNewForm({ ...newForm, contactNumber: e.target.value })}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                    City *
-                  </label>
-                  <select
-                    value={newForm.city}
-                    onChange={(e) => setNewForm({ ...newForm, city: e.target.value })}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                  >
-                    <option value="Nuwara Eliya">Nuwara Eliya</option>
-                    <option value="Welimada">Welimada</option>
-                    <option value="Bandarawela">Bandarawela</option>
-                    <option value="Ella">Ella</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                  Address *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Passara Road, Hakgala"
-                  value={newForm.address}
-                  onChange={(e) => setNewForm({ ...newForm, address: e.target.value })}
-                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                  Monthly Capacity (Stems) *
-                </label>
-                <input
-                  type="number"
-                  required
-                  min="1000"
-                  placeholder="15000"
-                  value={newForm.monthlyCapacity}
-                  onChange={(e) => setNewForm({ ...newForm, monthlyCapacity: e.target.value })}
-                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <Button variant="outline" size="sm" onClick={() => setShowAddModal(false)} style={{ flex: 1 }}>
-                  Cancel
-                </Button>
-                <Button variant="primary" size="sm" type="submit" style={{ flex: 1 }}>
-                  Register Supplier
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

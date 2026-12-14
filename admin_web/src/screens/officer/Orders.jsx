@@ -2,7 +2,6 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { api } from '../../api';
 import {
   Search,
-  Plus,
   ShoppingBag,
   Clock,
   Truck,
@@ -113,19 +112,6 @@ export default function Orders() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [toastMessage, setToastMessage] = useState(null);
-
-  // New Order Modal
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [newOrderForm, setNewOrderForm] = useState({
-    customer: '',
-    contactPerson: '',
-    phone: '',
-    destination: '',
-    flowerName: 'Red Naomi Rose',
-    quantity: 100,
-    unitPrice: 350,
-    deliveryDate: '2026-11-06'
-  });
 
   // Dispatch Modal
   const [dispatchTarget, setDispatchTarget] = useState(null);
@@ -334,72 +320,6 @@ export default function Orders() {
     setPayLoading(false);
   };
 
-  // ── Create New Order Submit ─────────────────────────────────────────────────
-  const handleCreateOrderSubmit = async (e) => {
-    e.preventDefault();
-    if (!newOrderForm.customer.trim()) return;
-
-    const total = (parseInt(newOrderForm.quantity) || 100) * (parseFloat(newOrderForm.unitPrice) || 300);
-    const newId = `ORD-${8840 + orders.length + 1}`;
-
-    const createdOrder = {
-      id: newId,
-      customer: newOrderForm.customer,
-      clientType: 'Commercial Client',
-      contactPerson: newOrderForm.contactPerson || 'Main Reception',
-      phone: newOrderForm.phone || '+94 77 000 0000',
-      destination: newOrderForm.destination || 'Colombo',
-      orderDate: new Date().toISOString().split('T')[0],
-      deliveryDate: newOrderForm.deliveryDate,
-      status: 'PENDING',
-      paymentStatus: 'UNPAID',
-      totalAmount: total,
-      items: [
-        {
-          name: newOrderForm.flowerName,
-          qty: parseInt(newOrderForm.quantity) || 100,
-          unitPrice: parseFloat(newOrderForm.unitPrice) || 300
-        }
-      ],
-      driver: 'Unassigned'
-    };
-
-    try {
-      const res = await api.createOrder({
-        items: [
-          {
-            flower_id: 1, // Red Naomi Rose default
-            quantity: parseInt(newOrderForm.quantity) || 100
-          }
-        ],
-        delivery_address: newOrderForm.destination || 'Colombo',
-        delivery_city: 'Colombo',
-        season_event: 'Normal'
-      });
-      if (res && res.success && res.data) {
-        createdOrder.order_id = res.data.order_id;
-        showToast(`🌸 Order #${newId} saved to MySQL Database!`);
-      } else {
-        showToast(`🌸 New Order #${newId} created successfully!`);
-      }
-    } catch {
-      showToast(`🌸 New Order #${newId} created successfully!`);
-    }
-
-    setOrders([createdOrder, ...orders]);
-    setShowCreateModal(false);
-    setNewOrderForm({
-      customer: '',
-      contactPerson: '',
-      phone: '',
-      destination: '',
-      flowerName: 'Red Naomi Rose',
-      quantity: 100,
-      unitPrice: 350,
-      deliveryDate: '2026-11-06'
-    });
-  };
-
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto', paddingBottom: '3rem' }}>
       {/* Toast Alert */}
@@ -431,11 +351,6 @@ export default function Orders() {
       <PageHeader
         title="Commercial Orders"
         subtitle="Manage wholesale cut-flower orders for hotels, florists, and wedding banquet events"
-        actions={
-          <Button variant="primary" size="sm" onClick={() => setShowCreateModal(true)}>
-            <Plus size={15} /> Add New Order
-          </Button>
-        }
       />
 
       {/* ── 4 Simple KPI Cards ──────────────────────────────────── */}
@@ -898,156 +813,6 @@ export default function Orders() {
           </tbody>
         </table>
       </div>
-
-      {/* ── Add New Order Modal ──────────────────────────────────── */}
-      {showCreateModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.5)',
-            zIndex: 9999,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1rem',
-            backdropFilter: 'blur(3px)'
-          }}
-          onClick={() => setShowCreateModal(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: 'var(--pb-surface)',
-              borderRadius: '16px',
-              width: '100%',
-              maxWidth: '460px',
-              padding: '1.5rem',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
-              border: '1.5px solid var(--pb-border)'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <ShoppingBag size={22} color="var(--pb-rose)" />
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--pb-plum)', margin: 0 }}>
-                  Create Wholesale Order
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--pb-text-muted)' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateOrderSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                  Client / Hotel Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Shangri-La Colombo Banquet"
-                  value={newOrderForm.customer}
-                  onChange={(e) => setNewOrderForm({ ...newOrderForm, customer: e.target.value })}
-                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                    Contact Person
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Dinesh Perera"
-                    value={newOrderForm.contactPerson}
-                    onChange={(e) => setNewOrderForm({ ...newOrderForm, contactPerson: e.target.value })}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                    Delivery Destination *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Colombo 02"
-                    value={newOrderForm.destination}
-                    onChange={(e) => setNewOrderForm({ ...newOrderForm, destination: e.target.value })}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '0.75rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                    Flower Variety *
-                  </label>
-                  <select
-                    value={newOrderForm.flowerName}
-                    onChange={(e) => setNewOrderForm({ ...newOrderForm, flowerName: e.target.value })}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                  >
-                    <option value="Red Naomi Rose">Red Naomi Rose (Rs. 350)</option>
-                    <option value="Dendrobium Orchid">Dendrobium Orchid (Rs. 420)</option>
-                    <option value="Casablanca White Lily">Casablanca White Lily (Rs. 480)</option>
-                    <option value="Tropical Anthurium">Tropical Anthurium (Rs. 320)</option>
-                    <option value="Standard Pink Carnation">Standard Pink Carnation (Rs. 260)</option>
-                    <option value="Golden Chrysanthemum">Golden Chrysanthemum (Rs. 240)</option>
-                    <option value="Lavender Lisianthus">Lavender Lisianthus (Rs. 280)</option>
-                    <option value="Bridal Baby Breath">Bridal Baby Breath (Rs. 230)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                    Quantity (Stems) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min="10"
-                    value={newOrderForm.quantity}
-                    onChange={(e) => setNewOrderForm({ ...newOrderForm, quantity: e.target.value })}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--pb-plum)', marginBottom: '4px' }}>
-                  Target Delivery Date *
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={newOrderForm.deliveryDate}
-                  onChange={(e) => setNewOrderForm({ ...newOrderForm, deliveryDate: e.target.value })}
-                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid var(--pb-border)', fontSize: '0.85rem' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <Button variant="outline" size="sm" onClick={() => setShowCreateModal(false)} style={{ flex: 1 }}>
-                  Cancel
-                </Button>
-                <Button variant="primary" size="sm" type="submit" style={{ flex: 1 }}>
-                  Create Order
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* ── Dispatch Van Modal ───────────────────────────────────── */}
       {dispatchTarget && (

@@ -191,6 +191,20 @@ function UserCard({ user, busyId, onChangeStatus, onDelete }) {
               {ROLE_LABELS[roleKey] || roleKey}
             </span>
           </div>
+          {(user.supplier_name && String(user.supplier_name).trim().toLowerCase() !== String(user.name || '').trim().toLowerCase()) && (
+            <div style={{
+              marginTop: 3,
+              fontSize: 12.5,
+              fontWeight: 600,
+              color: '#059669',
+              fontFamily: 'var(--pb-font-body)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}>
+              {user.supplier_name}{user.supplier_city ? ` • ${user.supplier_city}` : ''}
+            </div>
+          )}
           <div style={{
             display: 'flex',
             alignItems: 'center',
@@ -431,6 +445,7 @@ export default function UserManagement() {
     const matchSearch =
       !term ||
       String(u.name || '').toLowerCase().includes(term) ||
+      String(u.supplier_name || '').toLowerCase().includes(term) ||
       String(u.email || '').toLowerCase().includes(term) ||
       String(u.role || '').toLowerCase().includes(term);
     return matchRole && matchSearch;
