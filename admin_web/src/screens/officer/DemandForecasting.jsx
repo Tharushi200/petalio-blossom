@@ -133,8 +133,9 @@ export default function DemandForecasting() {
     }
   };
 
-  const runLiveForecast = useCallback(async () => {
-    setLoading(true);
+  const runLiveForecast = useCallback(async (silentArg = false) => {
+    const silent = silentArg === true;
+    if (!silent) setLoading(true);
     const [predRes, savedRes] = await Promise.all([
       api.predictDemand({
         flower_type: 'Rose',
@@ -152,18 +153,39 @@ export default function DemandForecasting() {
       const list = Array.isArray(predRes.items) ? predRes.items : [];
       setItems(list);
       setSelectedFlowerId(prev => prev || (list.length > 0 ? String(list[0].flower_id) : ''));
-    } else {
+    } else if (!silent) {
       showToast(predRes?.message || 'ML Service is offline. Start ml_service/app.py on port 5002.', 'error');
     }
 
     if (savedRes && savedRes.success && Array.isArray(savedRes.data)) {
       setSavedForecasts(savedRes.data);
     }
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, [selectedSeason.apiSeason, targetDate, horizon]);
 
   useEffect(() => {
     runLiveForecast();
+  }, [runLiveForecast]);
+
+  // Keep current stock & "Needs Restock" tab live when suppliers restock from mobile app
+  useEffect(() => {
+    const handleFocusRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        runLiveForecast(true);
+      }
+    };
+    window.addEventListener('focus', handleFocusRefresh);
+    document.addEventListener('visibilitychange', handleFocusRefresh);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        runLiveForecast(true);
+      }
+    }, 12000);
+    return () => {
+      window.removeEventListener('focus', handleFocusRefresh);
+      document.removeEventListener('visibilitychange', handleFocusRefresh);
+      clearInterval(interval);
+    };
   }, [runLiveForecast]);
 
   const selectedFlower = useMemo(

@@ -16,6 +16,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../api';
 
 // ─── Role-Aware Notification Presets Aligned with Use Case & Database ────────
 const OFFICER_NOTIFICATIONS_INITIAL = [
@@ -98,10 +99,68 @@ export default function NotificationDropdown() {
   );
   const dropdownRef = useRef(null);
 
-  // Update initial list when switching roles
+  const fetchLiveNotifications = async () => {
+    const role = isAdmin ? 'ADMIN' : 'OFFICER';
+    const res = await api.getNotifications(role);
+    const list = res?.notifications || res?.data;
+    if (res?.success && Array.isArray(list)) {
+      const mapped = list.map((n, idx) => {
+        const typeUpper = String(n.type || '').toUpperCase();
+        let uiType = 'default';
+        let defaultLink = isAdmin ? '/admin/dashboard' : '/officer/notifications';
+        if (typeUpper === 'RESTOCK') {
+          uiType = 'restock';
+          defaultLink = '/officer/forecasting';
+        } else if (typeUpper === 'LOW_STOCK') {
+          uiType = 'stock';
+          defaultLink = '/officer/inventory';
+        } else if (typeUpper === 'FORECAST') {
+          uiType = 'ml';
+          defaultLink = '/officer/forecasting';
+        } else if (typeUpper === 'PAYOUT' || typeUpper === 'PAYMENT') {
+          uiType = 'payment';
+          defaultLink = isAdmin ? '/admin/reports' : '/officer/invoices';
+        } else if (typeUpper === 'APPROVAL' || typeUpper === 'SUPPLIER') {
+          uiType = 'supplier';
+          defaultLink = isAdmin ? '/admin/users' : '/officer/suppliers';
+        } else if (typeUpper.includes('ORDER') || typeUpper.includes('DELIVERY')) {
+          uiType = 'logistics';
+          defaultLink = '/officer/deliveries';
+        }
+        return {
+          id: n.notification_id || n.id || `live-${idx}`,
+          dbId: n.notification_id || n.id || null,
+          message: n.title || 'System Alert',
+          detail: n.message || '',
+          time: n.created_at ? new Date(n.created_at).toLocaleString() : 'Recent',
+          read: Boolean(n.is_read) || String(n.status || '').toUpperCase() === 'READ',
+          type: uiType,
+          link: defaultLink
+        };
+      });
+      setNotifications(mapped);
+    } else {
+      setNotifications(isAdmin ? ADMIN_NOTIFICATIONS_INITIAL : OFFICER_NOTIFICATIONS_INITIAL);
+    }
+  };
+
+  // Load live notifications on role switch + focus + polling so supplier restocks show immediately
   useEffect(() => {
-    setNotifications(isAdmin ? ADMIN_NOTIFICATIONS_INITIAL : OFFICER_NOTIFICATIONS_INITIAL);
+    fetchLiveNotifications();
+    const onFocus = () => fetchLiveNotifications();
+    window.addEventListener('focus', onFocus);
+    const timer = setInterval(fetchLiveNotifications, 15000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      clearInterval(timer);
+    };
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchLiveNotifications();
+    }
+  }, [isOpen]);
 
   // Click outside to close dropdown
   useEffect(() => {
@@ -121,8 +180,10 @@ export default function NotificationDropdown() {
     return true;
   });
 
-  const markAllAsRead = () => {
+  const markAllAsRead = async () => {
+    const unreadItems = notifications.filter(n => !n.read && n.dbId);
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    await Promise.all(unreadItems.map(n => api.markNotificationRead(n.dbId)));
   };
 
   const clearAllNotifications = () => {
@@ -134,6 +195,9 @@ export default function NotificationDropdown() {
     setNotifications((prev) =>
       prev.map((n) => (n.id === item.id ? { ...n, read: true } : n))
     );
+    if (item.dbId && !item.read) {
+      api.markNotificationRead(item.dbId);
+    }
     // 2. Close dropdown
     setIsOpen(false);
     // 3. Navigate to relevant screen if link exists
@@ -149,6 +213,8 @@ export default function NotificationDropdown() {
 
   const getNotifIcon = (type) => {
     switch (type) {
+      case 'restock':
+        return <CheckCheck size={15} color="#059669" />;
       case 'stock':
         return <AlertTriangle size={15} color="#D97706" />;
       case 'logistics':
